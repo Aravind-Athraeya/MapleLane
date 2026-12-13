@@ -1,0 +1,18 @@
+# Present for the same reason Brahmi has one: if this schema grows past a few
+# tables, generating the data access beats hand-writing it.
+#
+# Nothing is generated from it today. pkg/drivers/store.go explains why: four
+# tables and a handful of short queries do not justify several thousand lines
+# of generated ORM code. Revisit, do not assume.
+output   = "pkg/orm"
+pkgname  = "orm"
+no-tests = true
+
+[psql]
+  dbname  = "maplelane"
+  host    = "localhost"
+  port    = 5432
+  user    = "postgres"
+  sslmode = "disable"
+  schema  = "public"
+  blacklist = ["goose_db_version"]

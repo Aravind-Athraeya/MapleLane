@@ -22,12 +22,13 @@ import ca.maplelane.domain.valueobjects.DrivingHistory
 import ca.maplelane.domain.valueobjects.ExperienceBand
 import ca.maplelane.domain.valueobjects.LicenceClass
 import ca.maplelane.domain.valueobjects.RoadScore
+import ca.maplelane.domain.valueobjects.ScoringModel
 import kotlinx.coroutines.launch
 
 /**
- * Holds no business rules of its own. Validation lives in DrivingHistory, the
- * scoring model in RoadScore, persistence behind DriverRepository. This class
- * only decides what the screen shows.
+ * Holds no business rules of its own, and as of v0.3.0 neither does the domain:
+ * the scoring model lives in the backend. Validation is still attempted locally
+ * for instant form feedback, but the service's answer is the one that counts.
  */
 class ProfileState(private val dependencies: AppDependencies) {
     var yearsLicensed by mutableStateOf(0)
@@ -39,25 +40,115 @@ class ProfileState(private val dependencies: AppDependencies) {
     var errorMessage by mutableStateOf<String?>(null)
         private set
 
+    /**
+     * The score for whatever is currently in the form, as computed by the
+     * service. Null until the first preview lands, or while the form does not
+     * describe a real driver.
+     */
+    var previewScore by mutableStateOf<RoadScore?>(null)
+        private set
+
+    /**
+     * True when [saved] came from the cache rather than the network. The
+     * screen says so: a stale score presented as current would be a quieter
+     * version of the drift this migration exists to remove.
+     */
+    var isShowingCachedScore by mutableStateOf(false)
+        private set
+
+    /** True when the service could not be reached for a live preview. */
+    var isOffline by mutableStateOf(false)
+        private set
+
+    /**
+     * The weighting the service is currently using, so the band scale is drawn
+     * from the live model rather than from constants in this APK.
+     */
+    var scoringModel by mutableStateOf(ScoringModel.FALLBACK)
+        private set
+
     private val history: DrivingHistory?
         get() = runCatching {
             DrivingHistory(yearsLicensed, licenceClass, atFaultCollisions, insuranceClaims)
         }.getOrNull()
 
-    /** Live score for whatever is in the form, so the number moves as you answer. */
-    val previewScore: RoadScore? get() = history?.let { RoadScore.from(it) }
+    /**
+     * The score to put on screen: the live preview when the service answered,
+     * otherwise the last one it gave us.
+     *
+     * Never a locally computed number — there is no local scoring model. When
+     * both are absent the card simply does not appear, which is the honest
+     * outcome for "we have never managed to ask".
+     */
+    val displayedScore: RoadScore?
+        get() = previewScore ?: saved?.score
 
     val contributions: List<RoadScore.Contribution>
-        get() = history?.let { RoadScore.from(it).contributions(it) } ?: emptyList()
+        get() = displayedScore?.contributions ?: emptyList()
+
+    /**
+     * True when the number on screen came from the cache rather than this
+     * session's network call, so the screen can say so. A stale score
+     * presented as current would be a quieter version of the drift this
+     * migration exists to remove.
+     */
+    val isScoreStale: Boolean
+        get() = (isOffline || isShowingCachedScore) && previewScore == null && saved != null
+
+    /**
+     * Why the number is stale. Mentions when it describes the *saved* answers
+     * rather than the ones currently in the form.
+     */
+    val staleReason: String?
+        get() = when {
+            !isScoreStale -> null
+            hasUnsavedChanges -> "Offline. Showing your last saved score, not the answers above."
+            else -> "Offline. Showing your last saved score."
+        }
+
+    /** Whether the form differs from what was last saved. */
+    val hasUnsavedChanges: Boolean
+        get() = saved?.let {
+            it.history.yearsLicensed != yearsLicensed ||
+                it.history.licenceClass != licenceClass ||
+                it.history.atFaultCollisions != atFaultCollisions ||
+                it.history.insuranceClaims != insuranceClaims
+        } ?: true
+
+    /** Whether the form describes a driver the service would accept. */
+    val isFormValid: Boolean get() = history != null
 
     suspend fun load() {
-        dependencies.loadDriver()?.let { driver ->
+        scoringModel = dependencies.loadScoringModel()
+
+        val cached = dependencies.loadDriver.withFreshness()
+        isShowingCachedScore = cached.isCached
+
+        cached.driver?.let { driver ->
             saved = driver
             yearsLicensed = driver.history.yearsLicensed
             licenceClass = driver.history.licenceClass
             atFaultCollisions = driver.history.atFaultCollisions
             insuranceClaims = driver.history.insuranceClaims
         }
+        refreshScorePreview()
+    }
+
+    /**
+     * Asks the service to score the current form without saving it.
+     *
+     * There is no local fallback by design: a number this app made up would be
+     * indistinguishable on screen from one the service stands behind.
+     */
+    suspend fun refreshScorePreview() {
+        val current = history
+        if (current == null) {
+            previewScore = null
+            return
+        }
+        runCatching { dependencies.previewScore(current) }
+            .onSuccess { previewScore = it; isOffline = false }
+            .onFailure { previewScore = null; isOffline = true }
     }
 
     suspend fun save() {
@@ -66,7 +157,7 @@ class ProfileState(private val dependencies: AppDependencies) {
             dependencies.saveDrivingHistory(
                 yearsLicensed, licenceClass, atFaultCollisions, insuranceClaims
             )
-        }.onSuccess { saved = it }
+        }.onSuccess { saved = it; isShowingCachedScore = false; isOffline = false }
             // The domain says what is wrong; this layer phrases it.
             .onFailure { errorMessage = it.message ?: "That profile could not be saved." }
     }
@@ -79,6 +170,8 @@ class ProfileState(private val dependencies: AppDependencies) {
         atFaultCollisions = 0
         insuranceClaims = 0
         errorMessage = null
+        previewScore = null
+        isShowingCachedScore = false
     }
 }
 
@@ -87,6 +180,16 @@ fun ProfileScreen(dependencies: AppDependencies, modifier: Modifier = Modifier) 
     val scope = rememberCoroutineScope()
     val state = remember { ProfileState(dependencies) }
     LaunchedEffect(Unit) { state.load() }
+
+    // Re-ask the service whenever an answer changes. Keyed on all four so a
+    // single recomposition per edit, not one per keystroke.
+    LaunchedEffect(
+        state.yearsLicensed, state.licenceClass,
+        state.atFaultCollisions, state.insuranceClaims
+    ) {
+        kotlinx.coroutines.delay(250)
+        state.refreshScorePreview()
+    }
 
     Column(
         modifier = modifier
@@ -102,7 +205,7 @@ fun ProfileScreen(dependencies: AppDependencies, modifier: Modifier = Modifier) 
             color = Palette.Paint
         )
 
-        state.previewScore?.let { score -> ScoreCard(score) }
+        state.displayedScore?.let { score -> ScoreCard(score, state.scoringModel, state.staleReason) }
 
         Text(
             "Four questions. No name, no licence number, no plate.",
@@ -213,7 +316,7 @@ fun ProfileScreen(dependencies: AppDependencies, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun ScoreCard(score: RoadScore) {
+private fun ScoreCard(score: RoadScore, model: ScoringModel, staleReason: String? = null) {
     Column(
         modifier = Modifier.cardStyle(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -225,7 +328,7 @@ private fun ScoreCard(score: RoadScore) {
             fontSize = 56.sp,
             fontWeight = FontWeight.SemiBold,
             fontFamily = FontFamily.Monospace,
-            color = Palette.Paint
+            color = if (staleReason != null) Palette.PaintDim else Palette.Paint
         )
         BandChip(score.band)
 
@@ -237,19 +340,39 @@ private fun ScoreCard(score: RoadScore) {
                 .height(8.dp)
                 .padding(top = Spacing.xs)
         ) {
-            ExperienceBand.values().forEach { band ->
-                val span = band.scoreRange.last - band.scoreRange.first + 1
+            // Widths come from the model the service published, not from
+            // constants compiled into this APK: the band boundaries are
+            // provisional and will be recalibrated.
+            model.bands.forEach { band ->
                 Box(
                     Modifier
-                        .weight(span.toFloat())
+                        .weight(band.widthFraction(model.span).toFloat())
                         .fillMaxHeight()
-                        .background(band.tint)
+                        .background(band.band.tint)
                 )
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("0", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = Palette.PaintFaint)
-            Text("100", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = Palette.PaintFaint)
+            Text(
+                "${model.minimum}", fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace, color = Palette.PaintFaint
+            )
+            Text(
+                "${model.maximum}", fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace, color = Palette.PaintFaint
+            )
+        }
+
+        // A stale number presented as current would be a quieter version of
+        // the drift this migration exists to remove.
+        if (staleReason != null) {
+            Text(
+                staleReason,
+                fontSize = 11.sp,
+                color = Palette.PaintFaint,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = Spacing.xs)
+            )
         }
     }
 }

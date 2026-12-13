@@ -6,31 +6,33 @@ package ca.maplelane.domain.valueobjects
  * Deliberately coarse. A precise number invites ranking and comparison; a band
  * invites people to leave more room. The band is the entire public surface of a
  * driver's record.
+ *
+ * Since v0.3.0 the band is assigned by the backend rather than derived here.
+ * The constants remain because they are the app's vocabulary — a screen
+ * switches on them to pick a colour — but the score ranges and the copy now
+ * come from the service, so recalibrating the bands does not need an app
+ * release. See `GET /api/v1/scoring-model`.
  */
 enum class ExperienceBand(
-    val displayName: String,
-    val scoreRange: IntRange,
-    val guidance: String
+    val wireName: String,
+    /**
+     * A fallback name for previews and for the unlikely case of a band
+     * arriving without one. The authoritative display name travels with the
+     * score as [RoadScore.bandDisplayName].
+     */
+    val displayName: String
 ) {
-    LEARNING(
-        "Learning", 0..39,
-        "Give extra space. Expect hesitation at merges and lights."
-    ),
-    BUILDING(
-        "Building", 40..64,
-        "Confident in routine driving, less so in heavy merges."
-    ),
-    ESTABLISHED(
-        "Established", 65..84,
-        "Full licence, clean record. No special handling needed."
-    ),
-    SEASONED(
-        "Seasoned", 85..100,
-        "A decade or more without a claim."
-    );
+    LEARNING("learning", "Learning"),
+    BUILDING("building", "Building"),
+    ESTABLISHED("established", "Established"),
+    SEASONED("seasoned", "Seasoned");
 
     companion object {
-        fun forScore(value: Int): ExperienceBand =
-            values().firstOrNull { value in it.scoreRange } ?: LEARNING
+        /**
+         * An unrecognised band degrades to the most cautious one, never the
+         * most reassuring.
+         */
+        fun fromWire(value: String): ExperienceBand =
+            values().firstOrNull { it.wireName == value } ?: LEARNING
     }
 }

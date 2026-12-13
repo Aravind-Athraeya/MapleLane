@@ -10,8 +10,8 @@ do when you come back to this in six months.
 
 ```
     Presentation  ──────┐
-                        ├──────>  Domain  <──────  Data
-    App (composition) ──┘
+                        ├──────>  Domain  <──────  Data  ────>  backend
+    App (composition) ──┘                                        (Go service)
 ```
 
 `Sources/Domain` imports only `Foundation`. It has never heard of SwiftUI,
@@ -20,16 +20,51 @@ Domain may not know about anything else.
 
 Three concrete payoffs:
 
-1. **Tests run in milliseconds.** All 36 unit tests execute in about 0.05
-   seconds because nothing launches a simulator or builds a view.
+1. **Tests run in milliseconds.** All 33 unit tests execute in about 0.08
+   seconds because nothing launches a simulator, builds a view, or opens a
+   socket.
 2. **Storage is swappable.** Replacing in-memory storage with a database or a
-   live server means writing types that conform to existing protocols.
+   live server means writing types that conform to existing protocols. This
+   was tested in v0.3.0 and broadly held: see "What v0.3.0 changed" below.
 3. **The map provider is swappable.** `Coordinate` is a plain struct of two
    doubles. `Sources/Presentation/Map/CoordinateBridge.swift` is the *only*
    file that converts to Apple's `CLLocationCoordinate2D`. Moving to Google
    Maps means rewriting that one bridge plus the map view.
 
-## Privacy enforced by the type system
+## What v0.3.0 changed
+
+Until v0.2.0 the Domain held the business rules *and* computed them. The
+scoring model lived in `RoadScore.swift` and, identically, in `RoadScore.kt` on
+Android — two copies of one provisional weighting, kept in step by hand.
+
+In v0.3.0 the **decisions** moved to the Go service in [`../backend`](../backend).
+The layering did not change; what each layer contains did.
+
+| | v0.2.0 | v0.3.0 |
+|---|---|---|
+| `RoadScore` | Computed the score from a history | Carries the score the service computed |
+| `CollisionHotspot` | Derived severity and peak window | Carries both |
+| `DriveSituation` | Applied the advisory priority rule | Carries the chosen advisory |
+| `DrivingHistory` | Validated authoritatively | Validates locally for instant form feedback; the service decides |
+| `Data/` | `InMemory*` repositories over `Sample*` seed | HTTP clients over the same ports |
+
+The Domain types became **vocabulary** rather than **logic**. `ExperienceBand`
+still has four cases, because a view switches on them to pick a colour, but
+which band a score falls into is no longer decided here.
+
+The prediction in this document held up in the part it was about:
+`AppDependencies` is where the concrete types changed, and the use cases and
+view models above it kept their shapes. What it did not anticipate is that
+moving a *decision* is a bigger change than moving *storage* — the value types
+themselves had to stop computing, which the old tests were built around.
+
+Those tests moved with the logic. `RoadScoreTests`, `CollisionHotspotTests` and
+`DriveSituationTests` are now `backend/pkg/domain/*_test.go`, asserting the same
+worked examples. What replaced them here is `APIContractTests`, which protects
+the thing that is now actually at risk: that a response the service sends
+decodes into the right domain values.
+
+## Privacy enforced by the type system, and now by the wire
 
 This is the most important design decision in the codebase, so it goes first.
 
@@ -39,7 +74,7 @@ A comment saying so would be worth nothing. Instead there are two types.
 ```swift
 struct Driver {          // you
     let history: DrivingHistory
-    var score: RoadScore { RoadScore(history: history) }
+    let score: RoadScore      // computed by the service, carried here
 }
 
 struct NearbyDriver {    // everyone else
@@ -50,14 +85,21 @@ struct NearbyDriver {    // everyone else
 ```
 
 `NearbyDriverRepository` returns `NearbyDriver`, never `Driver`. So no
-implementation of that port — in-memory today, a server client tomorrow — is
-even able to hand back someone else's number. A view cannot render what the
-value does not carry.
+implementation of that port is even able to hand back someone else's number. A
+view cannot render what the value does not carry.
 
 `PrivacyModelTests` reflects over both types and fails if a `score`, `history`,
 `name`, `plate` or `licenceNumber` property ever appears. That is a mistake
 which would otherwise sail through review, because it would look like a
 harmless convenience.
+
+**v0.3.0 made this stronger.** A type-system rule binds only this build of this
+app; a modified client could have rendered any field the server chose to send.
+The service's `NearbyDriverResponse` has no score field, so the number is never
+serialised at all. `PrivacyModelTests` now also asserts that `NearbyDriverDTO`
+has nowhere to put one, and that a score arriving in a payload anyway does not
+survive decoding — the test that would catch a *server* mistake rather than a
+client one.
 
 ## The layers
 
@@ -71,25 +113,32 @@ impossible year totals, and refuses a G1 licence held for a decade — because a
 G1 expires after five years, so that combination describes nobody. Every layer
 holding a `DrivingHistory` knows it is already coherent.
 
-`RoadScore` holds the scoring model. It is the central business rule of the
-product, so it lives in one file where it can be changed once and have every
-screen, every test and any future server agree.
+`RoadScore` used to hold the scoring model, on the reasoning that the central
+business rule should live in one file where it can be changed once and have
+every screen, every test and any future server agree. That reasoning was right
+and the location was wrong: "one file" meant one file *per platform*. The model
+is now in `backend/pkg/domain/score.go` and `RoadScore` carries its answer.
 
 **Entities** (`Entities/`) have identity that outlives their attributes.
 `Driver.updating(history:)` returns a new value with the *same* `id` and
 `joinedAt`, because you are the same driver after a birthday.
 
 `DriveSituation` is a read model rather than a stored thing. It exists because
-Drive mode is glanced at, not read, so the domain picks the single most
+Drive mode is glanced at, not read, so one party picks the single most
 important advisory rather than handing the UI a list and hoping it chooses
-well. Its priority rule is tested: a high-severity hotspot within 600 metres
-outranks a nearby learner, and band matters more than which car is closest.
+well. Since v0.3.0 that party is the service, and the priority rule it applies
+— a high-severity hotspot within 600 metres outranks a nearby learner, and band
+matters more than which car is closest — is tested in
+`backend/pkg/domain/situation_test.go`. `DriveSituation` carries the answer and
+the lane grouping that goes with it.
 
 **Repository protocols** (`Repositories/`) are *ports*. The Domain declares
 what it needs and says nothing about how.
 
 **Use Cases** (`UseCases/`) are application behaviour, one job per type. They
-implement `callAsFunction`, so calls read naturally:
+implement `callAsFunction`, so calls read naturally. Several got *thinner* in
+v0.3.0: `LoadDriveSituationUseCase` used to fan out to two repositories and
+apply the priority rule, and is now a single call.
 
 ```swift
 let driver = try await saveDrivingHistory(
@@ -102,14 +151,34 @@ let driver = try await saveDrivingHistory(
 
 Concrete implementations of the Domain's protocols.
 
+- `Remote/` — the HTTP clients. `APIClient` is the only file in the app that
+  knows a network exists; `APIModels` holds the DTOs and their mapping onto
+  Domain types. The DTOs are deliberately separate rather than making the
+  Domain `Codable`: the Domain should not know a wire format exists.
+- `Remote/DriverCache` — the last profile the service returned, in
+  `UserDefaults`. The app has no scoring model, so without this a bad
+  connection would mean an empty Profile tab. It replays the service's answer
+  verbatim and never recomputes it; a test asserts that by storing a score that
+  no published weighting would produce and checking it comes back unchanged.
+- `Stub/` — canned responses for previews and tests.
+
 Every repository is an `actor`, so concurrent reads and writes are serialised
 by the compiler rather than by a lock someone must remember to take. That is
-also why the ports are `async`: it keeps the door open for a network
-implementation without changing a single call site.
+also why the ports were `async` from the start: it kept the door open for a
+network implementation without changing a single call site, and in v0.3.0 that
+is exactly what happened.
 
-`SampleCollisionData` lives here, not in the Domain, because seed content is a
-detail of one storage implementation. Its hotspot totals are derived from the
-hourly buckets so the two can never disagree, and a test enforces that.
+`SampleCollisionData` is gone. The seed lives in
+`backend/pkg/db/migration`, where the hotspot totals are derived from the
+hourly buckets in SQL so the two still cannot disagree — the Swift version did
+this with a private helper; the database does it now.
+
+The `Stub/` repositories are **not** a second implementation of the business
+rules. They return hardcoded responses that the real service computed once. The
+distinction matters: the old `InMemory*` repositories held seed data and let the
+Domain compute over it, which is exactly the duplication this migration
+removed. A stub that computes nothing cannot drift from the service, because it
+has no opinion to drift with.
 
 ### Presentation — `Sources/Presentation`
 
@@ -167,37 +236,55 @@ noticeably worse ergonomics.
 ## Testing
 
 `Tests/DomainTests` compiles the Domain and Data sources directly into the test
-bundle. There is no `TEST_HOST`, so tests do not launch the app.
+bundle. There is no `TEST_HOST`, so tests do not launch the app. Note that
+`Sources/App` is **not** in the test bundle, which is why
+`AppDependencies.preview()` lives in `App/` and the stubs it uses live in
+`Data/Stub/`.
 
-36 tests across six files:
+33 tests across four files:
 
 | File | What it protects |
 |---|---|
-| `RoadScoreTests` | The scoring model, band coverage, clamping, breakdown arithmetic |
-| `PrivacyModelTests` | That `NearbyDriver` never gains a score or an identity |
-| `DrivingHistoryTests` | Validation, including the G1-for-a-decade contradiction |
-| `CollisionHotspotTests` | Peak window, severity thresholds, division by zero, seed consistency |
-| `DriveSituationTests` | Which advisory wins, and lane grouping |
-| `CoordinateTests` | Distance maths and that seed coordinates are actually in Hamilton |
+| `APIContractTests` | That the service's responses decode into the right Domain values |
+| `PrivacyModelTests` | That neither `NearbyDriver` nor its DTO ever gains a score or an identity |
+| `DriverCacheTests` | That a cached score round-trips and is replayed, never recomputed |
+| `DrivingHistoryTests` | Local validation, including the G1-for-a-decade contradiction |
+| `CoordinateTests` | Distance maths, pinned against the figure the service computes |
+
+The scoring, severity and advisory tests moved to
+`backend/pkg/domain`, with the logic they protect. Three figures are pinned
+identically on both sides so a drift fails in whichever suite runs first: the
+worked example scores **62**, Mount Hope to Upper James & Rymal is **6598 m**,
+and that hotspot peaks **16:00–18:00 with 11 collisions**.
 
 Not covered yet: ViewModels and views. The ViewModels take dependencies through
-`init`, so adding those tests means constructing an `AppDependencies` with
-in-memory repositories and asserting on `@Published` values.
+`init`, so adding those tests means constructing an `AppDependencies` with the
+`Stub/` repositories and asserting on `@Published` values — which is now a
+two-line setup, since the stubs exist.
 
 ## Next steps, in the order worth doing them
 
-1. **Real collision data.** `SampleCollisionData` is invented. This is the half
-   of the product that works with zero other users, so it is what carries the
-   app until a network exists. Decide the Ontario source, the licence, and the
+1. **Real collision data.** Still the most important thing, and now a migration
+   rather than a release: write it into `backend/pkg/db/migration` and both
+   apps see it on restart. Decide the Ontario source, the licence, and the
    refresh cadence.
 2. **Core Location.** Your position is hard-coded to Mount Hope. The
-   `Info.plist` usage string is already there.
-3. **Persist the profile.** Write `UserDefaultsDriverRepository` conforming to
-   `DriverRepository`, then change one line in `AppDependencies`.
-4. **ViewModel tests**, starting with `ProfileViewModel`.
+   `Info.plist` usage string is already there, and the service already takes
+   `lat` and `lon` on every endpoint that needs them.
+3. **ViewModel tests**, starting with `ProfileViewModel`. The `Stub/`
+   repositories make this cheap now.
+4. **Broadcast your own position.** The service has a `driver_positions` table
+   with an expiry, but no endpoint writes to it — the five drivers around you
+   are still seeded. This is what makes the social half real.
 5. **Split into local Swift packages.** `Sources/Domain` becomes a package that
    physically cannot import SwiftUI, so the compiler enforces the rule the
-   folder structure currently only suggests.
+   folder structure currently only suggests. Android already has this via
+   Gradle modules.
+6. **TLS and authentication.** The service is wide open and speaks cleartext
+   HTTP on localhost. Fine for a simulator; not fine the moment it leaves one.
+
+Persisting the profile, item 3 on the old list, is done — `DriverCache` writes
+to `UserDefaults`, so a profile now survives a relaunch.
 
 ## Open questions the code cannot answer
 

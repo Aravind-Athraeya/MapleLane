@@ -5,12 +5,21 @@ import Foundation
 /// Deliberately coarse. A precise number invites ranking and comparison; a band
 /// invites people to leave more room. The band is the entire public surface of
 /// a driver's record.
+///
+/// Since v0.3.0 the band is assigned by the backend rather than derived here.
+/// The cases remain because they are the app's vocabulary — a view switches on
+/// them to pick a colour — but the score ranges and the copy now come from the
+/// service, so recalibrating the bands does not need an app release. See
+/// `GET /api/v1/scoring-model`.
 public enum ExperienceBand: String, CaseIterable, Equatable, Comparable {
     case learning
     case building
     case established
     case seasoned
 
+    /// A fallback name for previews and for the unlikely case of a band
+    /// arriving without one. The authoritative display name travels with the
+    /// score as `bandDisplayName`.
     public var displayName: String {
         switch self {
         case .learning:    return "Learning"
@@ -20,30 +29,19 @@ public enum ExperienceBand: String, CaseIterable, Equatable, Comparable {
         }
     }
 
-    /// What a nearby driver should actually do about it.
-    public var guidance: String {
+    /// Ordering, least to most experienced. Kept on the client because Drive
+    /// mode sorts by it; the *assignment* of a band is the server's job, the
+    /// ordering of the four words is simply what they mean.
+    private var rank: Int {
         switch self {
-        case .learning:
-            return "Give extra space. Expect hesitation at merges and lights."
-        case .building:
-            return "Confident in routine driving, less so in heavy merges."
-        case .established:
-            return "Full licence, clean record. No special handling needed."
-        case .seasoned:
-            return "A decade or more without a claim."
-        }
-    }
-
-    public var scoreRange: ClosedRange<Int> {
-        switch self {
-        case .learning:    return 0...39
-        case .building:    return 40...64
-        case .established: return 65...84
-        case .seasoned:    return 85...100
+        case .learning:    return 0
+        case .building:    return 1
+        case .established: return 2
+        case .seasoned:    return 3
         }
     }
 
     public static func < (lhs: ExperienceBand, rhs: ExperienceBand) -> Bool {
-        lhs.scoreRange.lowerBound < rhs.scoreRange.lowerBound
+        lhs.rank < rhs.rank
     }
 }

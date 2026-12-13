@@ -1,6 +1,9 @@
 import Foundation
 
-/// Nearest first, so the map and Drive mode agree on what matters most.
+/// The other Maple Lane drivers around you, nearest first.
+///
+/// The ordering is applied by the service, so the map and Drive mode agree on
+/// what matters most without each working it out.
 public struct FetchNearbyDriversUseCase {
 
     private let repository: NearbyDriverRepository
@@ -11,11 +14,8 @@ public struct FetchNearbyDriversUseCase {
 
     public func callAsFunction(
         near coordinate: Coordinate,
-        radiusMetres: Double = 1_200
+        radiusMetres: Double = 1_500
     ) async -> [NearbyDriver] {
-        let drivers = await repository.drivers(near: coordinate, radiusMetres: radiusMetres)
-        return drivers.sorted {
-            abs($0.relativeDistanceMetres) < abs($1.relativeDistanceMetres)
-        }
+        await repository.drivers(near: coordinate, radiusMetres: radiusMetres)
     }
 }

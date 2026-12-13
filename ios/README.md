@@ -14,14 +14,24 @@ It is two things on top of a map:
    learner is forgiven for the mistakes learners make. Ontario has graduated
    licensing but no visible signal. Maple Lane is that plate, made mutual.
 
-Version 0.2.0. The design prototype this was built from is in
+Version 0.3.0. The design prototype this was built from is in
 [docs/prototype.md](docs/prototype.md).
+
+**This app needs the backend running.** The scoring model, collision history,
+nearby drivers and the Drive advisory all live in
+[`../backend`](../backend) as of v0.3.0 — the app renders what the service
+returns and holds no business rules of its own. Start it first:
+
+```bash
+cd ../backend && make migrate && make run
+```
 
 ---
 
 ## Running it
 
 ```bash
+cd ../backend && make run &       # the app has nothing to show without it
 open MapleLane.xcodeproj          # then press Cmd-R
 ```
 
@@ -49,21 +59,32 @@ xcodebuild -project MapleLane.xcodeproj -scheme MapleLaneTests \
 ## The scoring model
 
 A road score runs 0 to 100, higher meaning more experience and a cleaner
-record. It is built from four voluntary answers:
+record, built from four voluntary answers.
 
-| Input | Contribution |
-|---|---|
-| Years licensed | 6 points each, capped at 10 years, so 60 maximum |
-| Licence class | G1 adds 0, G2 adds 12, G adds 24 |
-| At-fault collisions | 30 if none, otherwise 30 minus 18 per collision, floored at 0 |
-| Insurance claims | 4 points off each |
+**The weighting is not in this app.** It lives in
+[`backend/pkg/domain/score.go`](../backend/pkg/domain/score.go), and the app
+fetches it from `GET /api/v1/scoring-model` so that even the band scale on
+Profile is drawn from live values rather than constants compiled into the
+binary.
 
-Four bands sit on that scale: **Learning** 0 to 39, **Building** 40 to 64,
-**Established** 65 to 84, **Seasoned** 85 to 100.
+That is the point of the v0.3.0 migration. The weighting is explicitly
+provisional — a plausible starting point, not an actuarial model, to be
+recalibrated against real collision data — and while it lived here it also
+lived in `RoadScore.kt`. Recalibrating meant two app releases and waiting for
+users to update, during which two drivers could see two different numbers for
+the same answers. Now it is one deploy.
 
-This weighting is provisional. It is a plausible starting point, not an
-actuarial model, and it should be recalibrated against real collision data.
-It lives in one file, `Sources/Domain/ValueObjects/RoadScore.swift`.
+What the app does with a score:
+
+- `GET /drivers/{id}` returns it, with the itemised breakdown Profile draws
+- `POST /score-preview` scores the form without saving, debounced by 250 ms, so
+  the number still moves as you answer
+- `DriverCache` replays the last one the service returned when offline, clearly
+  labelled as cached
+
+What the app never does is compute one. There is no `RoadScore(history:)`
+initialiser any more, and `PrivacyModelTests` asserts that `RoadScore` carries
+only an answer and never the inputs to a calculation.
 
 ## Privacy rules
 
@@ -77,10 +98,13 @@ These are not preferences. They are the reason anyone would turn this on.
 - **Learners gain, not lose.** Declaring G1 earns more room from everyone
   around you. If the signal ever costs a learner something, the design failed.
 
-The second rule is enforced by the type system, not by convention.
-`NearbyDriver` carries a band and a licence class and **no score**, so there is
-no way to render another driver's number anywhere in the app. `PrivacyModelTests`
-fails if anyone adds one back.
+The second rule is enforced by the type system *and* by the wire. `NearbyDriver`
+carries a band and a licence class and **no score**, so there is no way to
+render another driver's number anywhere in the app — and since v0.3.0 the
+service's `NearbyDriverResponse` has no score field either, so the number never
+arrives in the first place. A type rule binds only this build of this app; a
+field the server never sends binds every client there will ever be.
+`PrivacyModelTests` fails if anyone adds one back to either.
 
 ## Toolchain
 
@@ -99,7 +123,7 @@ What that rules out, and what is used instead:
 | Not available | Used instead |
 |---|---|
 | `@Observable` macro (iOS 17) | `ObservableObject` with `@Published` |
-| SwiftData (iOS 17) | Actor-backed in-memory repositories |
+| SwiftData (iOS 17) | Actor-backed HTTP clients, `UserDefaults` for the cache |
 | `ContentUnavailableView` (iOS 17) | `EmptyStateView`, written by hand |
 | iOS 17 `Map` with `MapContentBuilder` | iOS 16 `Map(coordinateRegion:annotationItems:)` |
 | Swift macros, Swift 6 concurrency | Plain Swift 5.7 with `async`/`await` and actors |
@@ -126,12 +150,14 @@ regeneration will overwrite it.
 Sources/
   App/            Composition root, app entry point, tab shell
   Domain/         Entities, value objects, use cases, repository protocols
-  Data/           In-memory repositories, seed collision data
+  Data/
+    Remote/       HTTP clients, DTOs, the offline profile cache
+    Stub/         Canned responses for previews and tests
   Presentation/   One folder per tab: a View and a ViewModel
   DesignSystem/   Asphalt and maple palette, shared components
   Resources/      Info.plist, asset catalogue
 Tests/
-  DomainTests/    36 unit tests, no simulator UI required
+  DomainTests/    33 unit tests, no simulator UI and no network required
 Tools/
   generate_project.py
 ```
@@ -151,18 +177,28 @@ Valid values: `profile`, `map`, `drive`, `insights`. Compiled out of release bui
 
 ## Current limitations
 
-Deliberate for v0.2.0, not oversights:
+Deliberate for v0.3.0, not oversights:
 
+- **The backend must be running.** With no service there is no score, because
+  the app cannot compute one. Profile shows the last cached score labelled as
+  cached; Drive mode says "Not connected" rather than "Road clear", because an
+  app that invents reassurance when it cannot see the road is worse than one
+  that admits it cannot see the road.
 - **All collision figures are invented.** The intersections are real Hamilton
   locations and the hourly shape matches the real weekday afternoon peak, but
-  the counts in `SampleCollisionData` are placeholders. Every screen showing
-  them says so.
+  the counts in the seed migration are placeholders. Every hotspot now carries
+  `is_placeholder: true`, so the disclaimer is a fact per row rather than a
+  blanket assumption.
 - **No GPS.** Your position is hard-coded to Mount Hope. Core Location is not
-  wired up, though the `Info.plist` already carries the usage string.
-- **Nearby drivers are seeded, not live.** There is no server, so the five
-  drivers around you are fixtures.
-- **Nothing persists.** Quitting clears your profile.
+  wired up, though the `Info.plist` already carries the usage string and every
+  endpoint already takes `lat` and `lon`.
+- **Nearby drivers are seeded, not live.** The service has a `driver_positions`
+  table with an expiry, but nothing writes to it yet — the five drivers around
+  you are still fixtures, now held server-side.
+- **Cleartext HTTP to localhost.** Fine for a simulator. Not fine the moment
+  this leaves one.
 - **Simulator only.** Code signing is disabled so the project builds without a
   paid developer account.
-- **No app icon.** Three directions are sketched in the design prototype; none
-  is drawn yet.
+
+Fixed since v0.2.0: **the profile persists.** `DriverCache` writes to
+`UserDefaults`, so quitting no longer clears it.

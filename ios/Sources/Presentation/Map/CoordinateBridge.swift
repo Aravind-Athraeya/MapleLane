@@ -36,10 +36,12 @@ enum MapMarker: Identifiable {
     case driver(NearbyDriver)
     case hotspot(CollisionHotspot)
 
-    var id: UUID {
+    /// Prefixed, because driver and hotspot ids are both server-assigned
+    /// strings and a collision between the two would silently drop a pin.
+    var id: String {
         switch self {
-        case .driver(let driver):   return driver.id
-        case .hotspot(let hotspot): return hotspot.id
+        case .driver(let driver):   return "driver-\(driver.id)"
+        case .hotspot(let hotspot): return "hotspot-\(hotspot.id)"
         }
     }
 

@@ -40,7 +40,7 @@ fun RoadMapScreen(
     val here = Coordinate.MOUNT_HOPE
 
     LaunchedEffect(Unit) {
-        drivers = dependencies.fetchNearbyDrivers(near = here)
+        drivers = dependencies.fetchNearbyDrivers(coordinate = here)
         hotspots = dependencies.fetchCollisionHotspots()
     }
 

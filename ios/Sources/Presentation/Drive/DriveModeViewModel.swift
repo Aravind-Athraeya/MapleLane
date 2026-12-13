@@ -1,5 +1,11 @@
 import Foundation
 
+/// Drives the glanceable screen.
+///
+/// As of v0.3.0 this view model picks nothing. The service decides which
+/// advisory wins and phrases it, and this type renders the answer. Drive mode
+/// must never pause to think, and the surest way to guarantee that is to leave
+/// it nothing to think about.
 @MainActor
 public final class DriveModeViewModel: ObservableObject {
 
@@ -16,40 +22,62 @@ public final class DriveModeViewModel: ObservableObject {
 
     public func load() async {
         if state.value == nil { state = .loading }
-        state = .loaded(await loadSituation(at: position))
-    }
-
-    /// Advisory text is derived in the domain; the view model only turns it
-    /// into words, because Drive mode must never pause to think.
-    public var advisoryTitle: String {
-        switch situation?.advisory {
-        case .cautionNearby(let driver):
-            let side = driver.lane == .centre ? "in your lane" : "on your \(driver.lane.rawValue)"
-            return "\(driver.band.displayName) driver \(side)"
-        case .hotspotAhead(let hotspot, let metres):
-            return "\(hotspot.name) in \(metres) m"
-        case .clear, .none:
-            return "Road clear"
+        do {
+            state = .loaded(try await loadSituation(at: position))
+        } catch {
+            // Deliberately not a "road clear" advisory. An app that invents
+            // reassurance when it cannot see the road is worse than one that
+            // admits it cannot see the road.
+            state = .failed("Drive mode needs a connection to see other drivers.")
         }
     }
 
+    /// The headline, as the service phrased it.
+    public var advisoryTitle: String {
+        guard let advisory = situation?.advisory else {
+            return DriveSituation.Advisory.unavailable.headline
+        }
+
+        // The one piece of phrasing left on the client: which side a driver is
+        // on is a property of this screen's layout, not of the road.
+        if advisory.kind == .cautionNearby, let driver = advisory.driver {
+            let side = driver.lane == .centre ? "in your lane" : "on your \(driver.lane.rawValue)"
+            return "\(driver.band.displayName) driver \(side)"
+        }
+
+        if advisory.kind == .hotspotAhead,
+           let hotspot = advisory.hotspot,
+           let metres = advisory.distanceMetres {
+            return "\(hotspot.name) in \(metres) m"
+        }
+
+        return advisory.headline
+    }
+
+    /// The supporting sentence, as the service phrased it.
     public var advisoryDetail: String {
-        switch situation?.advisory {
-        case .cautionNearby(let driver):
-            return driver.band.guidance
-        case .hotspotAhead(let hotspot, _):
+        guard let advisory = situation?.advisory else {
+            return DriveSituation.Advisory.unavailable.message
+        }
+
+        if advisory.kind == .hotspotAhead, let hotspot = advisory.hotspot {
             guard let peak = hotspot.peakWindow else {
                 return "\(hotspot.totalCollisions) collisions recorded here."
             }
             return "\(hotspot.totalCollisions) collisions in \(hotspot.yearsOfData) years. "
                 + "Worst between \(peak.startHour):00 and \(peak.endHour):00."
-        case .clear, .none:
-            return "No Maple Lane drivers needing extra room nearby."
         }
+
+        return advisory.message
     }
 
     public var isAlerting: Bool {
-        if case .clear = situation?.advisory { return false }
-        return situation?.advisory != nil
+        guard let advisory = situation?.advisory else { return false }
+        return advisory.kind != .clear
+    }
+
+    /// True while any hotspot on screen is still carrying invented figures.
+    public var isShowingPlaceholderData: Bool {
+        situation?.approachingHotspot?.isPlaceholder ?? false
     }
 }

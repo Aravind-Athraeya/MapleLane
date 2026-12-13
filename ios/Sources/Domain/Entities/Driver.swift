@@ -3,33 +3,29 @@ import Foundation
 /// You.
 ///
 /// The only place in the app where a road score and a full driving history sit
-/// together. Everyone else is a `NearbyDriver`, which deliberately cannot carry
-/// either.
+/// together. Everyone else is a `NearbyDriver`, which deliberately cannot
+/// carry either.
+///
+/// Since v0.3.0 the score is no longer derived here — it arrives from the
+/// service alongside the history it was computed from. That removes the last
+/// place a client could disagree with the server about what a driver's number
+/// is. `id` is the identity the service assigned, so the profile survives a
+/// reinstall if that id is kept.
 public struct Driver: Identifiable, Equatable {
 
-    public let id: UUID
-    public private(set) var history: DrivingHistory
+    public let id: String
+    public let history: DrivingHistory
+    /// Computed by the backend from `history`. Never recomputed locally: the
+    /// app has no scoring model to recompute it with.
+    public let score: RoadScore
     public let joinedAt: Date
 
-    public init(id: UUID = UUID(), history: DrivingHistory, joinedAt: Date = Date()) {
+    public init(id: String, history: DrivingHistory, score: RoadScore, joinedAt: Date) {
         self.id = id
         self.history = history
+        self.score = score
         self.joinedAt = joinedAt
     }
 
-    /// Derived, never stored. There is no way for a score to drift out of sync
-    /// with the history it came from.
-    public var score: RoadScore {
-        RoadScore(history: history)
-    }
-
-    public var band: ExperienceBand {
-        score.band
-    }
-
-    /// Updating your history is a behaviour of the entity, and it keeps the
-    /// same identity — you are the same driver after a birthday.
-    public func updating(history newHistory: DrivingHistory) -> Driver {
-        Driver(id: id, history: newHistory, joinedAt: joinedAt)
-    }
+    public var band: ExperienceBand { score.band }
 }

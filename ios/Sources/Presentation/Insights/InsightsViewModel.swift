@@ -20,6 +20,14 @@ public final class InsightsViewModel: ObservableObject {
         return all.filter { $0.severity == severityFilter }
     }
 
+    /// True while any hotspot on screen is still carrying invented figures.
+    ///
+    /// Per-hotspot now, rather than a blanket assumption: a partial import of
+    /// real data retires the disclaimer where it no longer applies.
+    public var isShowingPlaceholderData: Bool {
+        visibleHotspots.contains(where: \.isPlaceholder)
+    }
+
     public var totalCollisions: Int {
         (state.value ?? []).reduce(0) { $0 + $1.totalCollisions }
     }

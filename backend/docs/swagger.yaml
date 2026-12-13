@@ -1,0 +1,783 @@
+basePath: /api/v1
+definitions:
+  AdvisoryResponse:
+    properties:
+      distance_metres:
+        description: DistanceMetres is set when kind is hotspot_ahead.
+        example: 420
+        type: integer
+      driver:
+        allOf:
+        - $ref: '#/definitions/NearbyDriverResponse'
+        description: Driver is set when kind is caution_nearby.
+      headline:
+        description: Headline is the two or three words above the message.
+        example: Learner nearby
+        type: string
+      hotspot:
+        allOf:
+        - $ref: '#/definitions/HotspotResponse'
+        description: Hotspot is set when kind is hotspot_ahead.
+      kind:
+        description: Kind is which of the three situations applies.
+        enum:
+        - clear
+        - caution_nearby
+        - hotspot_ahead
+        example: caution_nearby
+        type: string
+      message:
+        description: |-
+          Message is the sentence to show. Phrasing lives on the server so all
+          three clients say the same thing, and so copy can be corrected without
+          an app release.
+        example: Give extra space. Expect hesitation at merges and lights.
+        type: string
+    type: object
+  BandResponse:
+    properties:
+      band:
+        example: building
+        type: string
+      display_name:
+        example: Building
+        type: string
+      guidance:
+        type: string
+      lower:
+        example: 40
+        type: integer
+      upper:
+        example: 64
+        type: integer
+    type: object
+  ContributionResponse:
+    properties:
+      fraction:
+        description: Fraction is how full the bar should be, 0 to 1.
+        example: 0.4
+        type: number
+      is_penalty:
+        example: false
+        type: boolean
+      label:
+        example: 4 years licensed
+        type: string
+      maximum:
+        example: 60
+        type: integer
+      points:
+        example: 24
+        type: integer
+    type: object
+  CoordinateResponse:
+    properties:
+      latitude:
+        example: 43.2086
+        type: number
+      longitude:
+        example: -79.885
+        type: number
+    type: object
+  DriveSituationResponse:
+    properties:
+      advisory:
+        $ref: '#/definitions/AdvisoryResponse'
+      approaching_hotspot:
+        allOf:
+        - $ref: '#/definitions/HotspotResponse'
+        description: |-
+          ApproachingHotspot is the nearest hotspot, present whether or not it
+          won the advisory, so the screen can show it quietly.
+      distance_to_hotspot_metres:
+        example: 420.5
+        type: number
+      drivers:
+        items:
+          $ref: '#/definitions/NearbyDriverResponse'
+        type: array
+      lanes:
+        items:
+          $ref: '#/definitions/LaneGroupResponse'
+        type: array
+    type: object
+  DriverResponse:
+    properties:
+      history:
+        $ref: '#/definitions/HistoryResponse'
+      id:
+        example: 7c3f1a2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b
+        type: string
+      joined_at:
+        type: string
+      score:
+        $ref: '#/definitions/ScoreResponse'
+    type: object
+  ErrorResponse:
+    properties:
+      code:
+        description: Code is a stable, machine-readable reason.
+        example: validation_failed
+        type: string
+      message:
+        description: Message is a human sentence. Safe to show a driver.
+        example: a G1 licence expires after 5 years
+        type: string
+    type: object
+  HealthResponse:
+    properties:
+      database:
+        example: ok
+        type: string
+      status:
+        example: ok
+        type: string
+      version:
+        example: 0.3.0
+        type: string
+    type: object
+  HistoryRequest:
+    properties:
+      at_fault_collisions:
+        example: 0
+        type: integer
+      insurance_claims:
+        example: 1
+        type: integer
+      licence_class:
+        enum:
+        - g1
+        - g2
+        - g
+        example: g2
+        type: string
+      years_licensed:
+        example: 4
+        type: integer
+    type: object
+  HistoryResponse:
+    properties:
+      at_fault_collisions:
+        example: 0
+        type: integer
+      insurance_claims:
+        example: 1
+        type: integer
+      licence_class:
+        example: g2
+        type: string
+      licence_display_name:
+        example: G2
+        type: string
+      years_licensed:
+        example: 4
+        type: integer
+    type: object
+  HotspotResponse:
+    properties:
+      collisions_by_hour:
+        description: CollisionsByHour holds 24 buckets, index 0 is midnight.
+        items:
+          type: integer
+        type: array
+      collisions_per_year:
+        example: 16
+        type: number
+      coordinate:
+        $ref: '#/definitions/CoordinateResponse'
+      distance_metres:
+        description: DistanceMetres is set only on the /hotspots/near response.
+        example: 420.5
+        type: number
+      id:
+        type: string
+      is_placeholder:
+        description: |-
+          IsPlaceholder is true while the figures are invented. Every screen
+          showing a number from this service must say so while this is true.
+        example: true
+        type: boolean
+      municipality:
+        example: Hamilton, ON
+        type: string
+      name:
+        example: Upper James St & Rymal Rd W
+        type: string
+      peak_window:
+        $ref: '#/definitions/PeakWindowResponse'
+      rear_end_collisions:
+        example: 32
+        type: integer
+      rear_end_share:
+        example: 0.6666666666666666
+        type: number
+      severity:
+        enum:
+        - low
+        - moderate
+        - high
+        example: high
+        type: string
+      severity_display_name:
+        example: Hotspot
+        type: string
+      total_collisions:
+        example: 48
+        type: integer
+      years_of_data:
+        example: 3
+        type: integer
+    type: object
+  LaneGroupResponse:
+    properties:
+      drivers:
+        items:
+          $ref: '#/definitions/NearbyDriverResponse'
+        type: array
+      lane:
+        enum:
+        - left
+        - centre
+        - right
+        example: right
+        type: string
+      lane_display_name:
+        example: Right
+        type: string
+    type: object
+  LicenceClassResponse:
+    properties:
+      contribution:
+        example: 12
+        type: integer
+      display_name:
+        example: G2
+        type: string
+      licence_class:
+        example: g2
+        type: string
+      long_description:
+        type: string
+    type: object
+  NearbyCoordinateResponse:
+    properties:
+      latitude:
+        example: 43.1597
+        type: number
+      longitude:
+        example: -79.9229
+        type: number
+    type: object
+  NearbyDriverResponse:
+    properties:
+      band:
+        enum:
+        - learning
+        - building
+        - established
+        - seasoned
+        example: learning
+        type: string
+      band_display_name:
+        example: Learning
+        type: string
+      band_guidance:
+        example: Give extra space. Expect hesitation at merges and lights.
+        type: string
+      coordinate:
+        $ref: '#/definitions/NearbyCoordinateResponse'
+      id:
+        type: string
+      is_ahead:
+        example: true
+        type: boolean
+      is_immediate:
+        description: |-
+          IsImmediate is true when this driver is close enough to matter for a
+          lane decision. Computed here so all three clients agree on the threshold.
+        example: true
+        type: boolean
+      lane:
+        enum:
+        - left
+        - centre
+        - right
+        example: right
+        type: string
+      lane_display_name:
+        example: Right
+        type: string
+      licence_class:
+        enum:
+        - g1
+        - g2
+        - g
+        example: g1
+        type: string
+      licence_display_name:
+        example: G1
+        type: string
+      relative_distance_metres:
+        description: RelativeDistanceMetres is metres ahead of you. Negative means
+          behind.
+        example: 34
+        type: number
+    type: object
+  PeakWindowResponse:
+    properties:
+      count:
+        example: 11
+        type: integer
+      end_hour:
+        example: 18
+        type: integer
+      start_hour:
+        example: 16
+        type: integer
+    type: object
+  ScoreResponse:
+    properties:
+      band:
+        example: building
+        type: string
+      band_display_name:
+        example: Building
+        type: string
+      band_guidance:
+        example: Confident in routine driving, less so in heavy merges.
+        type: string
+      contributions:
+        items:
+          $ref: '#/definitions/ContributionResponse'
+        type: array
+      value:
+        example: 62
+        type: integer
+    type: object
+  ScoringModelResponse:
+    properties:
+      bands:
+        items:
+          $ref: '#/definitions/BandResponse'
+        type: array
+      collision_free_bonus:
+        example: 30
+        type: integer
+      licence_classes:
+        items:
+          $ref: '#/definitions/LicenceClassResponse'
+        type: array
+      max:
+        example: 100
+        type: integer
+      min:
+        example: 0
+        type: integer
+      note:
+        type: string
+      penalty_per_claim:
+        example: 4
+        type: integer
+      penalty_per_collision:
+        example: 18
+        type: integer
+      points_per_year:
+        example: 6
+        type: integer
+      provisional:
+        example: true
+        type: boolean
+      years_cap:
+        example: 10
+        type: integer
+    type: object
+host: localhost:8080
+info:
+  contact:
+    name: Maple Lane
+    url: https://github.com/Aravind-Athraeya/MapleLane
+  description: |-
+    Collision history and a digital learner plate for Ontario roads.
+
+    **Every collision figure this service returns is an invented placeholder.** The intersections are real Hamilton locations and the hourly distribution matches the real weekday afternoon peak, but the counts are not official records. Responses carry `is_placeholder: true` while that is the case, and any screen showing one must say so.
+
+    ### Privacy
+    Four rules, and the second one is why this API is shaped the way it is:
+    - **No identity, ever.** No name, licence number, plate or vehicle. The service never asks, so it cannot leak them — there is no column for any of them.
+    - **Bands out, numbers in.** You see your exact score at `/drivers/{id}`. Everyone else sees one of four words at `/nearby-drivers`. A number invites ranking; a band invites space. No endpoint returns another driver's score, because the type serialised by that handler does not have one.
+    - **Only while moving.** A position is a broadcast with an expiry, not a trail. Stale broadcasts are excluded from every response.
+    - **Learners gain, not lose.** Declaring G1 earns more room from everyone around you.
+  license:
+    name: MIT
+  title: Maple Lane API
+  version: 0.3.0
+paths:
+  /drive-situation:
+    get:
+      description: 'Returns the drivers around you grouped into lanes, the nearest
+        collision hotspot, and the single advisory that wins. The priority rule is
+        applied here: a high-severity hotspot within 600m outranks a nearby learner,
+        and band matters more than which car is closest. Nearby drivers carry bands
+        only — no scores cross the wire.'
+      parameters:
+      - default: 43.1566
+        description: Your latitude
+        in: query
+        name: lat
+        type: number
+      - default: -79.9242
+        description: Your longitude
+        in: query
+        name: lon
+        type: number
+      - description: Your own driver ID, so you are not shown to yourself
+        format: uuid
+        in: query
+        name: exclude_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/DriveSituationResponse'
+        "400":
+          description: Bad coordinate
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Get the current drive situation
+      tags:
+      - Drive
+  /drivers:
+    post:
+      consumes:
+      - application/json
+      description: 'Validates a driving history and returns the driver with their
+        computed road score, band and itemised breakdown. The score is calculated
+        here, not on the device: the apps render what this returns and hold no scoring
+        logic of their own.'
+      parameters:
+      - description: Driving history
+        in: body
+        name: history
+        required: true
+        schema:
+          $ref: '#/definitions/HistoryRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/DriverResponse'
+        "400":
+          description: Malformed JSON
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "422":
+          description: The answers do not describe a real driver
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Create a driver profile
+      tags:
+      - Drivers
+  /drivers/{id}:
+    delete:
+      description: Removes the driver and any broadcast position. Nothing is retained
+        — clearing a profile leaves nothing behind.
+      parameters:
+      - description: Driver ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Driver not found
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Delete a driver profile
+      tags:
+      - Drivers
+    get:
+      description: Returns the driver's history together with their road score, band
+        and breakdown, recomputed from the stored history on every read.
+      parameters:
+      - description: Driver ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/DriverResponse'
+        "404":
+          description: Driver not found
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Get a driver by ID
+      tags:
+      - Drivers
+    put:
+      consumes:
+      - application/json
+      description: Replaces the volunteered history and returns the recomputed score.
+        The driver keeps the same ID and join date — you are the same driver after
+        a birthday.
+      parameters:
+      - description: Driver ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Driving history
+        in: body
+        name: history
+        required: true
+        schema:
+          $ref: '#/definitions/HistoryRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/DriverResponse'
+        "400":
+          description: Malformed JSON
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "404":
+          description: Driver not found
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "422":
+          description: The answers do not describe a real driver
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Update a driver's history
+      tags:
+      - Drivers
+  /healthz:
+    get:
+      description: Reports whether the service is up and whether it can reach its
+        database.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/HealthResponse'
+        "503":
+          description: The database is unreachable
+          schema:
+            $ref: '#/definitions/HealthResponse'
+      summary: Health check
+      tags:
+      - Meta
+  /hotspots:
+    get:
+      description: Returns every hotspot ordered most dangerous first — severity leads,
+        then raw collision count. A list sorted by distance buries the thing you most
+        need to know, so the ordering is decided here rather than left to each client.
+        Severity, collisions per year, rear-end share and the worst two-hour window
+        are all computed server-side.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/HotspotResponse'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: List collision hotspots
+      tags:
+      - Hotspots
+  /hotspots/near:
+    get:
+      description: Returns hotspots within radius_m of a coordinate, most dangerous
+        first, each carrying its distance from the point. Defaults to Mount Hope and
+        1500m, matching what the apps used to request.
+      parameters:
+      - default: 43.1566
+        description: Latitude
+        in: query
+        name: lat
+        type: number
+      - default: -79.9242
+        description: Longitude
+        in: query
+        name: lon
+        type: number
+      - default: 1500
+        description: Search radius in metres
+        in: query
+        name: radius_m
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/HotspotResponse'
+            type: array
+        "400":
+          description: Bad coordinate or radius
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: List hotspots near a point
+      tags:
+      - Hotspots
+  /nearby-drivers:
+    get:
+      description: 'Returns the other Maple Lane drivers currently broadcasting within
+        radius_m, nearest first. Each carries an experience band and a licence class
+        and **no score** — another driver''s exact number is never serialised, so
+        no client, modified or otherwise, can display it. Stale broadcasts are excluded:
+        a position that has expired is not a position.'
+      parameters:
+      - default: 43.1566
+        description: Your latitude
+        in: query
+        name: lat
+        type: number
+      - default: -79.9242
+        description: Your longitude
+        in: query
+        name: lon
+        type: number
+      - default: 1500
+        description: Search radius in metres
+        in: query
+        name: radius_m
+        type: number
+      - description: Your own driver ID, so you are not shown to yourself
+        format: uuid
+        in: query
+        name: exclude_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/NearbyDriverResponse'
+            type: array
+        "400":
+          description: Bad coordinate or radius
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: List nearby drivers
+      tags:
+      - Nearby Drivers
+  /score-preview:
+    post:
+      consumes:
+      - application/json
+      description: Computes the road score, band and breakdown for a driving history
+        without creating or modifying a driver. Lets a client show a live score as
+        the form is filled in while keeping the scoring model entirely server-side.
+      parameters:
+      - description: Driving history
+        in: body
+        name: history
+        required: true
+        schema:
+          $ref: '#/definitions/HistoryRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ScoreResponse'
+        "400":
+          description: Malformed JSON
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "422":
+          description: The answers do not describe a real driver
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Preview a score without saving
+      tags:
+      - Drivers
+  /scoring-model:
+    get:
+      description: Returns the weighting, band ranges and licence class contributions
+        currently in use. Clients render their "how your score is built" copy from
+        this rather than hardcoding figures that would drift the moment the model
+        is recalibrated.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ScoringModelResponse'
+      summary: Get the scoring model
+      tags:
+      - Drivers
+swagger: "2.0"
+tags:
+- description: Your own profile, and the scoring model behind it. The one place a
+    score and a history sit together.
+  name: Drivers
+- description: Everyone else. Bands and licence classes only — no scores, by construction.
+  name: Nearby Drivers
+- description: Places where collisions keep happening. Severity and the worst two-hour
+    window are computed here.
+  name: Hotspots
+- description: The glanceable screen. One call, one answer, including which advisory
+    wins.
+  name: Drive
+- description: Health and version.
+  name: Meta

@@ -1,5 +1,9 @@
 import XCTest
 
+/// Distance maths stays on the client because the map uses it for display —
+/// the "420 m away" label under the nearest hotspot. Whether something is
+/// *near enough to matter* is the service's call; how far away it is to the
+/// nearest ten metres is this screen's.
 final class CoordinateTests: XCTestCase {
 
     func testDistanceToItselfIsZero() {
@@ -13,12 +17,24 @@ final class CoordinateTests: XCTestCase {
         XCTAssertEqual(a.distance(to: b), 111_000, accuracy: 2_000)
     }
 
-    func testHamiltonMountainHotspotsAreWithinRangeOfMountHope() {
-        // Sanity check on the seed coordinates: everything should be inside
-        // greater Hamilton, not accidentally in another province.
-        for spot in SampleCollisionData.hotspots() {
-            let km = Coordinate.mountHope.distance(to: spot.coordinate) / 1_000
-            XCTAssertLessThan(km, 25, "\(spot.name) is \(Int(km)) km from Mount Hope")
-        }
+    func testDistanceIsSymmetric() {
+        let a = Coordinate.mountHope
+        let b = Coordinate(latitude: 43.2086, longitude: -79.8850)
+        XCTAssertEqual(a.distance(to: b), b.distance(to: a), accuracy: 0.001)
+    }
+
+    /// The service and this app must agree on distance, or the map will label
+    /// a hotspot 420 m away that Drive mode has already decided is out of
+    /// range. Both implement the same haversine; this pins one worked value so
+    /// a change to either is caught. The Go side asserts the same figure in
+    /// `backend/pkg/domain/coordinate_test.go`.
+    func testMountHopeToUpperJamesAndRymalMatchesTheService() {
+        let hotspot = Coordinate(latitude: 43.2086, longitude: -79.8850)
+        XCTAssertEqual(
+            Coordinate.mountHope.distance(to: hotspot),
+            6_598,
+            accuracy: 5,
+            "If this drifts, the apps and the service disagree about what is nearby"
+        )
     }
 }

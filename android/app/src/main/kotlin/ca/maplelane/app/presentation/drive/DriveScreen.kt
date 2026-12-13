@@ -31,11 +31,16 @@ import ca.maplelane.domain.valueobjects.ExperienceBand
 fun DriveScreen(dependencies: AppDependencies, modifier: Modifier = Modifier) {
     var situation by remember { mutableStateOf<DriveSituation?>(null) }
     LaunchedEffect(Unit) {
-        situation = dependencies.loadDriveSituation(Coordinate.MOUNT_HOPE)
+        // Deliberately no "road clear" fallback on failure. An app that invents
+        // reassurance when it cannot see the road is worse than one that admits
+        // it cannot see the road.
+        situation = runCatching {
+            dependencies.loadDriveSituation(Coordinate.MOUNT_HOPE)
+        }.getOrNull()
     }
 
-    val advisory = situation?.advisory ?: DriveSituation.Advisory.Clear
-    val alerting = advisory !is DriveSituation.Advisory.Clear
+    val advisory = situation?.advisory ?: DriveSituation.Advisory.UNAVAILABLE
+    val alerting = situation != null && advisory.kind != DriveSituation.Advisory.Kind.CLEAR
 
     Column(
         modifier
@@ -160,25 +165,38 @@ private fun LaneColumn(
     }
 }
 
-private fun advisoryTitle(advisory: DriveSituation.Advisory): String = when (advisory) {
-    is DriveSituation.Advisory.CautionNearby -> {
-        val side = if (advisory.driver.lane == LanePosition.CENTRE) "in your lane"
-        else "on your ${advisory.driver.lane.name.lowercase()}"
-        "${advisory.driver.band.displayName} driver $side"
+/**
+ * The headline, as the service phrased it.
+ *
+ * The one piece of phrasing left on the client is which side a driver is on:
+ * that is a property of this screen's layout, not of the road.
+ */
+private fun advisoryTitle(advisory: DriveSituation.Advisory): String {
+    val driver = advisory.driver
+    if (advisory.kind == DriveSituation.Advisory.Kind.CAUTION_NEARBY && driver != null) {
+        val side = if (driver.lane == LanePosition.CENTRE) "in your lane"
+        else "on your ${driver.lane.wireName}"
+        return "${driver.band.displayName} driver $side"
     }
-    is DriveSituation.Advisory.HotspotAhead ->
-        "${advisory.hotspot.name} in ${advisory.metres} m"
-    DriveSituation.Advisory.Clear -> "Road clear"
+
+    val hotspot = advisory.hotspot
+    if (advisory.kind == DriveSituation.Advisory.Kind.HOTSPOT_AHEAD &&
+        hotspot != null && advisory.distanceMetres != null
+    ) {
+        return "${hotspot.name} in ${advisory.distanceMetres} m"
+    }
+
+    return advisory.headline
 }
 
-private fun advisoryDetail(advisory: DriveSituation.Advisory): String = when (advisory) {
-    is DriveSituation.Advisory.CautionNearby -> advisory.driver.band.guidance
-    is DriveSituation.Advisory.HotspotAhead -> {
-        val peak = advisory.hotspot.peakWindow
-        if (peak == null) "${advisory.hotspot.totalCollisions} collisions recorded here."
-        else "${advisory.hotspot.totalCollisions} collisions in " +
-            "${advisory.hotspot.yearsOfData} years. Worst between " +
-            "${peak.startHour}:00 and ${peak.endHour}:00."
+/** The supporting sentence, as the service phrased it. */
+private fun advisoryDetail(advisory: DriveSituation.Advisory): String {
+    val hotspot = advisory.hotspot
+    if (advisory.kind == DriveSituation.Advisory.Kind.HOTSPOT_AHEAD && hotspot != null) {
+        val peak = hotspot.peakWindow
+            ?: return "${hotspot.totalCollisions} collisions recorded here."
+        return "${hotspot.totalCollisions} collisions in ${hotspot.yearsOfData} years. " +
+            "Worst between ${peak.startHour}:00 and ${peak.endHour}:00."
     }
-    DriveSituation.Advisory.Clear -> "No Maple Lane drivers needing extra room nearby."
+    return advisory.message
 }

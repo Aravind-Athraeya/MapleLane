@@ -1,7 +1,12 @@
 # Maple Lane for Android
 
-Jetpack Compose. Same domain model, same scoring, same privacy rules as the
-iOS build in [`../ios`](../ios).
+Jetpack Compose. Same domain model, same privacy rules and the same backend as
+the iOS build in [`../ios`](../ios).
+
+**This app needs the backend running.** As of v0.3.0 the scoring model,
+collision history, nearby drivers and the Drive advisory all live in
+[`../backend`](../backend); the app renders what the service returns and holds
+no business rules of its own.
 
 ## Running it
 
@@ -11,10 +16,24 @@ iOS build in [`../ios`](../ios).
 export JAVA_HOME="$HOME/.jdks/jdk-17.0.21.1+2/Contents/Home"
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 
-./gradlew :domain:test :data:test     # 45 unit tests, no emulator needed
+cd ../backend && make run &           # the app has nothing to show without it
+cd ../android
+
+./gradlew :domain:test :data:test     # 27 unit tests, no emulator needed
 ./gradlew :app:assembleDebug          # builds app/build/outputs/apk/debug/
 ./gradlew installDebug                # onto a connected device or emulator
 ```
+
+The emulator reaches the development machine at **10.0.2.2**, not `localhost` —
+inside the emulator, `localhost` is the emulator. That address is a single
+constant in `ApiClient.LOCAL_BASE_URL`; on a physical device it has to become
+the Mac's LAN address.
+
+Cleartext HTTP is permitted for that one host via
+`res/xml/network_security_config.xml` rather than a blanket
+`usesCleartextTraffic="true"`. This app broadcasts a driver's position; the day
+it talks to a real server it must talk TLS, and the narrowest possible
+exemption is what keeps that from being quietly forgotten.
 
 If `JAVA_HOME` is wrong you get a `handshake_failure` while resolving the
 Kotlin plugin. That is the symptom of the old JDK, not a network problem.
@@ -23,36 +42,65 @@ Kotlin plugin. That is the symptom of the old JDK, not a network problem.
 
 ```
 domain/   Entities, value objects, use cases, repository interfaces
-data/     In-memory repositories, seed collision data
-app/      Compose UI, composition root
+data/     HTTP clients, DTOs, stub responses for tests
+app/      Compose UI, composition root, the SharedPreferences cache
 ```
 
 `:domain` is a plain Kotlin library. It has no Android plugin, no Compose, and
-nothing from the platform — Gradle will not let it. A check on its imports finds
-only `ca.maplelane`, `java.util` and `kotlin.math`.
+nothing from the platform — Gradle will not let it. A check on its imports now
+finds only `ca.maplelane` and four functions from `kotlin.math`:
+
+```
+$ grep -rh '^import' domain/src/main | grep -v ca.maplelane | sort -u
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+```
+
+Four trigonometry functions, for one haversine. `java.util.UUID` dropped out in
+v0.3.0: identity is assigned by the service now, so an id is a `String` that
+this module never generates.
 
 This is stricter than the iOS build, where the same rule is enforced by folder
 convention and a grep. Here the compiler does it. That split is the step
 [`../ios/ARCHITECTURE.md`](../ios/ARCHITECTURE.md) lists as iOS's next move.
 
-The practical payoff: `./gradlew :domain:test` runs 45 tests in about a second
-with no Android SDK, no emulator, and no device.
+The practical payoff: `./gradlew :domain:test :data:test` runs 27 tests in
+about a second with no Android SDK, no emulator, no device and no network.
+
+`:data` stays a plain Kotlin library too, which is why HTTP goes through
+`java.net.HttpURLConnection` rather than OkHttp or Retrofit: five kinds of
+request do not justify pulling an Android-flavoured dependency into the one
+module that is meant to test on the JVM in milliseconds. The
+SharedPreferences-backed cache lives in `:app` for the same reason — it needs
+`android.content.Context`, so it implements an interface `:data` declares.
 
 ## Tests
 
 | File | Module | What it protects |
 |---|---|---|
-| `RoadScoreTest` | domain | The scoring model, band coverage, clamping, breakdown arithmetic |
-| `PrivacyModelTest` | domain | That `NearbyDriver` never gains a score or an identity |
-| `DrivingHistoryTest` | domain | Validation, including the G1-for-a-decade contradiction |
-| `CollisionHotspotTest` | domain | Peak window, severity thresholds, division by zero |
-| `DriveSituationTest` | domain | Which advisory wins, and lane grouping |
+| `PrivacyModelTest` | domain | That `NearbyDriver` never gains a score or an identity, and that `RoadScore` never gains the inputs to a calculation |
+| `DrivingHistoryTest` | domain | Local validation, including the G1-for-a-decade contradiction |
 | `CoordinateTest` | domain | Distance maths |
-| `SeedDataTest` | data | Seed totals match their hourly buckets, coordinates are in Hamilton, pins are not stacked |
-| `UseCaseTest` | data | Use cases against the real in-memory repositories, no mocks |
+| `ApiContractTest` | data | That the service's responses decode into the right domain values |
 
-45 tests. The iOS build has 36; the extra nine are the use case and seed tests,
-which live here because this split puts the implementations in their own module.
+27 tests, down from 45. `RoadScoreTest`, `CollisionHotspotTest`,
+`DriveSituationTest`, `SeedDataTest` and `UseCaseTest` moved to
+`backend/pkg/domain` and `backend/pkg/db` along with the logic and the seed
+data they protected — they assert the same worked examples there, in Go.
+
+What replaced them is `ApiContractTest`, which protects what is now actually at
+risk: that a response the service sends decodes correctly, that an unknown band
+degrades to the most cautious one rather than the most flattering, and that an
+unknown advisory kind does **not** quietly become "clear" — a future
+server-side warning turning into silence on an older app is the most dangerous
+failure mode this API has.
+
+Three figures are pinned identically here, in Swift and in Go, so a drift
+between a client and the service fails in whichever suite runs first: the
+worked example scores **62**, Mount Hope to Upper James & Rymal is **6598 m**,
+and that hotspot peaks **16:00–18:00 with 11 collisions**.
 
 ## Differences from iOS
 
@@ -62,6 +110,10 @@ which live here because this split puts the implementations in their own module.
 | Concurrency | `actor` | `Mutex` behind `suspend` functions |
 | Observability | `ObservableObject` | Compose `mutableStateOf` |
 | Map | MapKit | A Canvas schematic |
+| HTTP | `URLSession` | `HttpURLConnection` |
+| JSON | `Codable` | kotlinx.serialization |
+| Offline cache | `UserDefaults` | `SharedPreferences` |
+| Service address | `localhost` | `10.0.2.2` |
 
 **The map is the one real gap.** Google's Maps SDK needs a billable API key, so
 the map screen draws its own schematic: your position at the centre, nearby
@@ -81,6 +133,7 @@ or Mapbox means replacing `RoadMapScreen.kt` and nothing beneath it.
 | AGP | 7.4.2 | AGP 8 needs more setup than this buys |
 | Kotlin | 1.8.22 | |
 | Compose Compiler | 1.4.8 | Must match Kotlin 1.8.22 exactly |
+| kotlinx.serialization | 1.5.1 | Last line that pairs with Kotlin 1.8.22; its plugin must also match exactly |
 | compileSdk | 33 | Compose needs 33 or newer |
 | minSdk | 24 | |
 
@@ -88,10 +141,19 @@ or Mapbox means replacing `RoadMapScreen.kt` and nothing beneath it.
 
 Same as iOS, and for the same reasons:
 
+- **The backend must be running.** With no service there is no score, because
+  the app cannot compute one. Profile shows the last cached score labelled as
+  cached; Drive mode says "Not connected" rather than "Road clear".
 - **All collision figures are invented.** Real Hamilton intersections, real
-  weekday-afternoon shape, placeholder counts. Every screen showing one says so.
-- **No GPS.** Position is hard-coded to Mount Hope.
-- **Nearby drivers are seeded**, not live. There is no server.
-- **Nothing persists.** Closing the app clears your profile.
-- **No instrumented tests.** The 45 here are JVM tests. UI tests would need an
+  weekday-afternoon shape, placeholder counts. Every hotspot now carries
+  `isPlaceholder`, so it is a fact per row rather than a blanket assumption.
+- **No GPS.** Position is hard-coded to Mount Hope, though every endpoint
+  already takes `lat` and `lon`.
+- **Nearby drivers are seeded**, not live. The service has a `driver_positions`
+  table with an expiry, but nothing writes to it yet.
+- **Cleartext HTTP to 10.0.2.2.** Scoped to that host, but still cleartext.
+- **No instrumented tests.** The 27 here are JVM tests. UI tests would need an
   emulator, and this machine is a 2015 Intel MacBook.
+
+Fixed since v0.2.0: **the profile persists.** `SharedPreferencesDriverCache`
+means closing the app no longer clears it.

@@ -18,37 +18,134 @@ It is two things on top of a map:
 
 | Path | What it holds |
 |---|---|
-| [`ios/`](ios/) | The iOS app. SwiftUI, Clean Architecture, 36 domain tests |
-| [`android/`](android/) | The Android app. Jetpack Compose, three Gradle modules, 45 unit tests |
+| [`backend/`](backend/) | The Go service. chi, Postgres, Swagger, 88 tests |
+| [`ios/`](ios/) | The iOS app. SwiftUI, Clean Architecture, 33 tests |
+| [`android/`](android/) | The Android app. Jetpack Compose, three Gradle modules, 27 tests |
 
-Both run the same domain model, the same scoring, and the same privacy rules.
-Start with [`ios/ARCHITECTURE.md`](ios/ARCHITECTURE.md) for how the layering
-works; [`android/README.md`](android/README.md) covers where the two builds
-differ.
+Start with [`backend/README.md`](backend/README.md) — as of v0.3.0 it is where
+the product's decisions live. [`ios/ARCHITECTURE.md`](ios/ARCHITECTURE.md)
+covers how the client layering works and why;
+[`android/README.md`](android/README.md) covers where the two apps differ.
 
-## Status
+## v0.3.0: the backend decides
 
-Version 0.2.0. The app builds, runs and is tested, but is not yet usable in a
-car: there is no GPS, no server, and every collision figure is an invented
-placeholder. The intersections are real Hamilton locations and the hourly
-distribution matches the real weekday afternoon peak, but the counts are not
-official records, and every screen showing one says so.
+Until v0.2.0 each app computed everything itself. The scoring model lived in
+`RoadScore.swift` *and* `RoadScore.kt`; so did collision severity, the peak
+two-hour window, and the rule deciding which Drive advisory wins. Two copies of
+every business rule, kept in step by hand.
 
-The next step that matters most is real Ontario collision data. Collision
-history is the half of the product that works with zero other users, so it is
-what has to carry the app until a network of drivers exists.
+That was fine while nothing changed, and the weighting is explicitly
+provisional — a plausible starting point, not an actuarial model, to be
+recalibrated against real Ontario collision data. Recalibrating it meant
+editing two codebases, shipping two releases, and waiting for users to update.
+Until they did, two drivers could see two different numbers for the same
+answers.
+
+So the decisions moved. The apps now render what the service returns and hold
+no scoring model of their own.
+
+```
+    iOS  ─────┐
+              ├────>  backend  ────>  Postgres
+    Android ──┘
+```
+
+What each side owns:
+
+| The service decides | The apps decide |
+|---|---|
+| The road score, band and breakdown | How a lane is drawn |
+| Whether a history describes a real driver | Map projection and pin placement |
+| Collision severity and the peak window | The "420 m away" label |
+| Which hotspots are most dangerous, and in what order | Which side of the screen a driver appears on |
+| Which Drive advisory wins, and its wording | Colour, type and spacing |
+
+The three domain layers still exist and still import nothing. They became
+*vocabulary* rather than *logic*: `RoadScore` carries a value and a band
+instead of computing them, and the arithmetic it used to hold — with the tests
+that protected it — is in `backend/pkg/domain/score.go`.
+
+### What this bought
+
+- **One weighting.** Recalibration is a deploy, not two app releases.
+- **Real collision data becomes possible.** It lands in one service and every
+  installed app sees it. This was always the next step that mattered most, and
+  it was the hardest thing to do with the figures compiled into two binaries.
+- **A stronger privacy guarantee.** See below.
+- **Profiles persist.** "Nothing persists" was a listed limitation of v0.2.0.
+- **Bands cannot lie.** The seeded fixtures used to store a band next to a
+  licence class with nothing keeping them consistent. The service derives the
+  band from the stored history, so a driver cannot claim experience they have
+  not earned.
+
+### What it cost
+
+- **The apps need a connection to show a score.** Mitigated, not solved: the
+  last score the service returned is cached and shown labelled as cached. No
+  app recomputes it, because a number an app invented would look identical on
+  screen to one the service stands behind.
+- **A round trip for a live preview.** `POST /score-preview` scores without
+  storing, debounced by 250 ms, so Profile still shows the number moving as you
+  answer.
+- **Drive mode fails visibly.** With no connection it says "Not connected"
+  rather than "Road clear". An app that invents reassurance when it cannot see
+  the road is worse than one that admits it cannot see the road.
 
 ## Privacy rules
 
 These are not preferences. They are the reason anyone would turn this on.
 
 - **No identity, ever.** No name, no licence number, no plate, no vehicle. The
-  app never asks, so it cannot leak them.
+  app never asks and the schema has no column for any of it, so it cannot leak
+  them.
 - **Bands out, numbers in.** You see your exact score. Everyone else sees one
   of four words. A number invites ranking; a band invites space.
-- **Only while moving.** Position is broadcast while you drive and nowhere else.
+- **Only while moving.** Position is broadcast while you drive and nowhere
+  else. A position is a row with an expiry, not a trail — there is no history
+  table, so the service cannot reconstruct where anyone has been.
 - **Learners gain, not lose.** Declaring G1 earns more room from everyone
   around you. If the signal ever costs a learner something, the design failed.
 
-The second rule is enforced by the type system rather than by discipline. See
-the privacy section of [`ios/ARCHITECTURE.md`](ios/ARCHITECTURE.md).
+The second rule used to be enforced by the type system in each app:
+`NearbyDriver` carried a band and no score, and a reflection test failed if
+anyone added one. That is a real guarantee, but it only binds *that build of
+that app*.
+
+It is now enforced at the wire as well. `NearbyDriverResponse` has no score
+field, so the number is never serialised and no client — modified, malicious or
+merely out of date — can display what it never received. Tests at three levels
+hold it: the struct, the serialised JSON, and the live HTTP response, which is
+grepped for the number of a driver who scores 100.
+
+## Status
+
+Version 0.3.0. All three builds compile, run and are tested. Still not usable
+in a car: there is no GPS, and every collision figure is an invented
+placeholder. The intersections are real Hamilton locations and the hourly
+distribution matches the real weekday afternoon peak, but the counts are not
+official records — and now every hotspot says so in a field, not just in a
+README, so a partial import of real data can retire the disclaimer row by row.
+
+**The next step that matters most is still real Ontario collision data.** What
+changed is that it is now a migration rather than a release: decide the source,
+the licence and the refresh cadence, write it into `backend/pkg/db/migration`,
+and both apps show it the moment the service restarts.
+
+## Tests
+
+148 across three languages, none of which needs a simulator, an emulator, a
+device or a database.
+
+```bash
+cd backend  && make test                                    #  88
+cd ios      && xcodebuild -scheme MapleLaneTests ... test    #  33
+cd android  && ./gradlew :domain:test :data:test             #  27
+```
+
+Three figures are pinned identically in all three, so a drift between a client
+and the service fails in whichever suite runs first:
+
+- the worked example — 4 years, G2, no collisions, one claim — scores **62**,
+  which is Building
+- Mount Hope to Upper James & Rymal is **6598 m**
+- that hotspot's worst two-hour window is **16:00–18:00, with 11 collisions**

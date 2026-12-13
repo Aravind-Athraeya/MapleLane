@@ -2,24 +2,44 @@ import Foundation
 
 /// The composition root: the one place that knows which concrete types exist.
 ///
-/// Every other file depends on protocols. Swapping the in-memory stores for a
-/// database or a live server means editing this file and nothing else — which
-/// is the practical payoff of the dependency rule.
+/// Every other file depends on protocols. `ARCHITECTURE.md` claimed that
+/// "swapping the in-memory stores for a database or a live server means
+/// editing this file and nothing else". v0.3.0 is that claim being tested, and
+/// it broadly held: the repositories changed, and above this line the use
+/// cases and view models kept their shapes. What did change is a different
+/// thing — the Domain types stopped computing, because the *decisions* moved,
+/// not just the storage.
 @MainActor
 public final class AppDependencies: ObservableObject {
 
     private let driverRepository: DriverRepository
     private let nearbyDriverRepository: NearbyDriverRepository
     private let collisionRepository: CollisionDataRepository
+    private let driveSituationRepository: DriveSituationRepository
 
     public init(
-        driverRepository: DriverRepository = InMemoryDriverRepository(),
-        nearbyDriverRepository: NearbyDriverRepository = InMemoryNearbyDriverRepository(),
-        collisionRepository: CollisionDataRepository = InMemoryCollisionDataRepository()
+        driverRepository: DriverRepository,
+        nearbyDriverRepository: NearbyDriverRepository,
+        collisionRepository: CollisionDataRepository,
+        driveSituationRepository: DriveSituationRepository
     ) {
         self.driverRepository = driverRepository
         self.nearbyDriverRepository = nearbyDriverRepository
         self.collisionRepository = collisionRepository
+        self.driveSituationRepository = driveSituationRepository
+    }
+
+    /// The live app: everything behind the Maple Lane service.
+    ///
+    /// One `APIClient` is shared, so one base URL change moves every screen.
+    public convenience init(baseURL: URL = APIClient.localBaseURL) {
+        let client = APIClient(baseURL: baseURL)
+        self.init(
+            driverRepository: RemoteDriverRepository(client: client),
+            nearbyDriverRepository: RemoteNearbyDriverRepository(client: client),
+            collisionRepository: RemoteCollisionDataRepository(client: client),
+            driveSituationRepository: RemoteDriveSituationRepository(client: client)
+        )
     }
 
     // MARK: Use cases
@@ -44,27 +64,15 @@ public final class AppDependencies: ObservableObject {
         FetchCollisionHotspotsUseCase(repository: collisionRepository)
     }
 
-    public var loadDriveSituation: LoadDriveSituationUseCase {
-        LoadDriveSituationUseCase(
-            fetchNearbyDrivers: fetchNearbyDrivers,
-            collisionRepository: collisionRepository
-        )
+    public var previewScore: PreviewScoreUseCase {
+        PreviewScoreUseCase(repository: driverRepository)
     }
-}
 
-public extension AppDependencies {
-    /// A container seeded with a known driver, for previews and tests.
-    static func preview() -> AppDependencies {
-        let history = try? DrivingHistory(
-            yearsLicensed: 4,
-            licenceClass: .g2,
-            atFaultCollisions: 0,
-            insuranceClaims: 1
-        )
-        return AppDependencies(
-            driverRepository: InMemoryDriverRepository(
-                seed: history.map { Driver(history: $0) }
-            )
-        )
+    public var loadScoringModel: LoadScoringModelUseCase {
+        LoadScoringModelUseCase(repository: driverRepository)
+    }
+
+    public var loadDriveSituation: LoadDriveSituationUseCase {
+        LoadDriveSituationUseCase(repository: driveSituationRepository)
     }
 }

@@ -59,12 +59,22 @@ public struct InsightsView: View {
         }
     }
 
+    /// Shown only while something on screen is still carrying invented
+    /// figures.
+    ///
+    /// Driven by the service's per-hotspot `is_placeholder` rather than
+    /// hardcoded, so a partial import of real Ontario data retires the
+    /// disclaimer exactly where it stops being true — and the day the last
+    /// placeholder goes, this disappears on its own with no app release.
+    @ViewBuilder
     private var provenanceNote: some View {
-        Text("Counts shown are development placeholders, not official records.")
-            .font(.caption2)
-            .foregroundColor(Theme.Palette.paintFaint)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, Theme.Spacing.s)
+        if viewModel.isShowingPlaceholderData {
+            Text("Counts shown are development placeholders, not official records.")
+                .font(.caption2)
+                .foregroundColor(Theme.Palette.paintFaint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, Theme.Spacing.s)
+        }
     }
 }
 
@@ -160,9 +170,11 @@ struct HotspotDetailView: View {
                     .cardStyle()
                 }
 
-                Text("Counts shown are development placeholders, not official records.")
-                    .font(.caption2)
-                    .foregroundColor(Theme.Palette.paintFaint)
+                if hotspot.isPlaceholder {
+                    Text("Counts shown are development placeholders, not official records.")
+                        .font(.caption2)
+                        .foregroundColor(Theme.Palette.paintFaint)
+                }
             }
             .padding(Theme.Spacing.m)
         }

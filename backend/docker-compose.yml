@@ -1,0 +1,39 @@
+# The container route. Not what this was developed against — Docker Desktop on
+# a 2015 Intel Mac running macOS 12 is more trouble than it is worth, so the
+# service was built and run against a Homebrew Postgres instead. See README.md.
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - MAPLELANE_DB_HOST=db
+      - MAPLELANE_DB_PORT=5432
+      - MAPLELANE_DB_USER=postgres
+      - MAPLELANE_DB_PASSWORD=postgres
+      - MAPLELANE_DB_NAME=maplelane
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=maplelane
+    ports:
+      # 5433 on the host, so this does not collide with a local Postgres.
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:

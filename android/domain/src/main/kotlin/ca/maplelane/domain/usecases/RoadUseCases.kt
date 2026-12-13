@@ -4,54 +4,54 @@ import ca.maplelane.domain.entities.CollisionHotspot
 import ca.maplelane.domain.entities.DriveSituation
 import ca.maplelane.domain.entities.NearbyDriver
 import ca.maplelane.domain.repositories.CollisionDataRepository
+import ca.maplelane.domain.repositories.DriveSituationRepository
 import ca.maplelane.domain.repositories.NearbyDriverRepository
 import ca.maplelane.domain.valueobjects.Coordinate
-import kotlin.math.abs
-
-/** Nearest first, so the map and Drive mode agree on what matters most. */
-class FetchNearbyDriversUseCase(private val repository: NearbyDriverRepository) {
-    suspend operator fun invoke(
-        near: Coordinate,
-        radiusMetres: Double = 1_200.0
-    ): List<NearbyDriver> =
-        repository.driversNear(near, radiusMetres)
-            .sortedBy { abs(it.relativeDistanceMetres) }
-}
 
 /**
- * Most dangerous first. Severity leads, then raw collision count, because a
- * list sorted by distance buries the thing you most need to know.
+ * Collision history, most dangerous first.
+ *
+ * The sort used to be here: severity leads, then raw collision count, because a
+ * list sorted by distance buries the thing you most need to know. That rule has
+ * not changed — it moved. The service applies it now, so every client gets the
+ * same order and none of them has to know the rule.
  */
 class FetchCollisionHotspotsUseCase(private val repository: CollisionDataRepository) {
-    suspend operator fun invoke(): List<CollisionHotspot> =
-        repository.allHotspots()
-            .sortedWith(
-                compareByDescending<CollisionHotspot> { it.severity.ordinal }
-                    .thenByDescending { it.totalCollisions }
-            )
+    suspend operator fun invoke(): List<CollisionHotspot> = repository.allHotspots()
 }
 
 /**
- * Assembles everything Drive mode needs in one call, including which advisory
- * to show — so the glanceable screen never has to work anything out.
+ * The other Maple Lane drivers around you, nearest first.
+ *
+ * The ordering is applied by the service, so the map and Drive mode agree on
+ * what matters most without each working it out.
  */
-class LoadDriveSituationUseCase(
-    private val fetchNearbyDrivers: FetchNearbyDriversUseCase,
-    private val collisionRepository: CollisionDataRepository
-) {
-    suspend operator fun invoke(at: Coordinate): DriveSituation {
-        // Wide enough to pick up everyone on the road you are on. Narrowing it
-        // here would silently hide cars: whether a driver is close enough to
-        // act on is decided by relativeDistanceMetres and isImmediate(), which
-        // is traffic position, not distance from a point on a map.
-        val drivers = fetchNearbyDrivers(near = at, radiusMetres = 1_500.0)
-        val hotspots = collisionRepository.hotspotsNear(at, 1_500.0)
-        val nearest = hotspots.minByOrNull { at.distanceTo(it.coordinate) }
+class FetchNearbyDriversUseCase(private val repository: NearbyDriverRepository) {
+    suspend operator fun invoke(
+        coordinate: Coordinate,
+        radiusMetres: Double = DEFAULT_RADIUS_METRES
+    ): List<NearbyDriver> = repository.driversNear(coordinate, radiusMetres)
 
-        return DriveSituation(
-            nearbyDrivers = drivers,
-            approachingHotspot = nearest,
-            distanceToHotspotMetres = nearest?.let { at.distanceTo(it.coordinate) }
-        )
+    companion object {
+        const val DEFAULT_RADIUS_METRES = 1_500.0
     }
+}
+
+/**
+ * Assembles everything Drive mode needs in one call.
+ *
+ * This use case used to fan out to two repositories, find the nearest hotspot,
+ * and let [DriveSituation] apply the priority rule. All of that is one request
+ * now: the service decides which advisory wins and groups the traffic into
+ * lanes, because a screen glanced at from behind a wheel should not be doing
+ * arithmetic.
+ *
+ * Throws when the service cannot be reached. Drive mode shows
+ * [DriveSituation.Advisory.UNAVAILABLE] rather than inventing a reassuring
+ * "road clear", which would be the single most dangerous thing this app could
+ * get wrong.
+ */
+class LoadDriveSituationUseCase(private val repository: DriveSituationRepository) {
+    suspend operator fun invoke(coordinate: Coordinate): DriveSituation =
+        repository.situationAt(coordinate)
 }

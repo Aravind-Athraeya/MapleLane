@@ -31,14 +31,27 @@ public struct ProfileView: View {
 
     @ViewBuilder
     private var scoreCard: some View {
-        if let score = viewModel.previewScore {
+        if let score = viewModel.displayedScore {
             VStack(spacing: Theme.Spacing.s) {
                 TokenLabel("Road score")
                 Text("\(score.value)")
                     .font(.system(size: 64, weight: .semibold, design: .monospaced))
-                    .foregroundColor(Theme.Palette.paint)
+                    .foregroundColor(
+                        viewModel.isScoreStale ? Theme.Palette.paintDim : Theme.Palette.paint
+                    )
                 BandChip(score.band)
                 bandScale(current: score)
+
+                // A stale number presented as current would be a quieter
+                // version of the drift this migration exists to remove.
+                if let reason = viewModel.staleReason {
+                    Label(reason, systemImage: "wifi.slash")
+                        .font(.caption2)
+                        .foregroundColor(Theme.Palette.paintFaint)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, Theme.Spacing.xs)
+                        .padding(.horizontal, Theme.Spacing.s)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Spacing.m)
@@ -53,9 +66,9 @@ public struct ProfileView: View {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     HStack(spacing: 0) {
-                        ForEach(ExperienceBand.allCases, id: \.self) { band in
+                        ForEach(viewModel.scoringModel.bands) { band in
                             Rectangle()
-                                .fill(band.tint)
+                                .fill(band.band.tint)
                                 .frame(width: geometry.size.width * widthFraction(of: band))
                         }
                     }
@@ -70,9 +83,9 @@ public struct ProfileView: View {
             .frame(height: 16)
 
             HStack {
-                Text("0").monospacedDigit()
+                Text("\(viewModel.scoringModel.minimum)").monospacedDigit()
                 Spacer()
-                Text("100").monospacedDigit()
+                Text("\(viewModel.scoringModel.maximum)").monospacedDigit()
             }
             .font(.system(size: 10, design: .monospaced))
             .foregroundColor(Theme.Palette.paintFaint)
@@ -81,9 +94,10 @@ public struct ProfileView: View {
         .padding(.horizontal, Theme.Spacing.s)
     }
 
-    private func widthFraction(of band: ExperienceBand) -> CGFloat {
-        let span = band.scoreRange.upperBound - band.scoreRange.lowerBound + 1
-        return CGFloat(span) / 101
+    /// The band's share of the scale, taken from the model the service
+    /// published rather than from a constant compiled into this app.
+    private func widthFraction(of band: ScoringModel.Band) -> CGFloat {
+        CGFloat(band.widthFraction(across: viewModel.scoringModel.span))
     }
 
     private var disclosureNote: some View {
@@ -206,7 +220,7 @@ public struct ProfileView: View {
 
     @ViewBuilder
     private var privacyCard: some View {
-        if let score = viewModel.previewScore {
+        if let score = viewModel.displayedScore {
             HStack(alignment: .top, spacing: Theme.Spacing.s) {
                 Image(systemName: "eye.fill")
                     .foregroundColor(Theme.Palette.brick)

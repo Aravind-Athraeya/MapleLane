@@ -1,7 +1,11 @@
 import Foundation
 
-/// Most dangerous first. Severity leads, then raw collision count, because a
-/// list sorted by distance buries the thing you most need to know.
+/// Collision history, most dangerous first.
+///
+/// The sort used to be here: severity leads, then raw collision count, because
+/// a list sorted by distance buries the thing you most need to know. That rule
+/// has not changed — it moved. The service applies it now, so every client gets
+/// the same order and none of them has to know the rule.
 public struct FetchCollisionHotspotsUseCase {
 
     private let repository: CollisionDataRepository
@@ -11,10 +15,6 @@ public struct FetchCollisionHotspotsUseCase {
     }
 
     public func callAsFunction() async -> [CollisionHotspot] {
-        let hotspots = await repository.allHotspots()
-        return hotspots.sorted { lhs, rhs in
-            if lhs.severity != rhs.severity { return lhs.severity > rhs.severity }
-            return lhs.totalCollisions > rhs.totalCollisions
-        }
+        await repository.allHotspots()
     }
 }

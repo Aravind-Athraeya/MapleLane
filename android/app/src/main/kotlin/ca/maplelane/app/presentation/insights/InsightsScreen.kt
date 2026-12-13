@@ -44,12 +44,19 @@ fun InsightsScreen(dependencies: AppDependencies, modifier: Modifier = Modifier)
 
         items(hotspots) { hotspot -> HotspotCard(hotspot) }
 
-        item {
-            Text(
-                "Counts shown are development placeholders, not official records.",
-                fontSize = 11.sp,
-                color = Palette.PaintFaint
-            )
+        // Shown only while something on screen is still carrying invented
+        // figures. Driven by the service's per-hotspot isPlaceholder rather
+        // than hardcoded, so a partial import of real Ontario data retires the
+        // disclaimer exactly where it stops being true — and the day the last
+        // placeholder goes, this disappears on its own with no app release.
+        if (hotspots.any { it.isPlaceholder }) {
+            item {
+                Text(
+                    "Counts shown are development placeholders, not official records.",
+                    fontSize = 11.sp,
+                    color = Palette.PaintFaint
+                )
+            }
         }
     }
 }

@@ -1,6 +1,10 @@
 import Foundation
 
 /// Turns four answers from a form into a saved driver profile.
+///
+/// The local `DrivingHistory` construction is a courtesy, not the guard: it
+/// gives the form instant feedback without a round trip. The service validates
+/// again and authoritatively, and it is the service's refusal that decides.
 public struct SaveDrivingHistoryUseCase {
 
     private let repository: DriverRepository
@@ -9,7 +13,8 @@ public struct SaveDrivingHistoryUseCase {
         self.repository = repository
     }
 
-    /// - Throws: `ValidationError` when the answers do not describe a real driver.
+    /// - Throws: `ValidationError` when the answers fail the local check, or
+    ///   `APIClient.Failure.validation` when the service rejects them.
     @discardableResult
     public func callAsFunction(
         yearsLicensed: Int,
@@ -23,15 +28,6 @@ public struct SaveDrivingHistoryUseCase {
             atFaultCollisions: atFaultCollisions,
             insuranceClaims: insuranceClaims
         )
-
-        if let existing = await repository.currentDriver() {
-            let updated = existing.updating(history: history)
-            await repository.save(updated)
-            return updated
-        }
-
-        let driver = Driver(history: history)
-        await repository.save(driver)
-        return driver
+        return try await repository.save(history: history)
     }
 }

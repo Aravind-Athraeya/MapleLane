@@ -26,3 +26,11 @@ android/.gradle/
 android/build/
 android/*/build/
 .kotlin/
+
+# Go / backend
+backend/bin/
+backend/maplelane
+backend/.env
+
+# Design canvas working folder (published as an Artifact, not source)
+.mlcanvas/

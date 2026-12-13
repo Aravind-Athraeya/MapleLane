@@ -3,7 +3,6 @@ package ca.maplelane.domain.entities
 import ca.maplelane.domain.valueobjects.DrivingHistory
 import ca.maplelane.domain.valueobjects.ExperienceBand
 import ca.maplelane.domain.valueobjects.RoadScore
-import java.util.UUID
 
 /**
  * You.
@@ -11,23 +10,22 @@ import java.util.UUID
  * The only place in the app where a road score and a full driving history sit
  * together. Everyone else is a [NearbyDriver], which deliberately cannot carry
  * either.
+ *
+ * Since v0.3.0 the score is no longer derived here — it arrives from the
+ * service alongside the history it was computed from. That removes the last
+ * place a client could disagree with the server about what a driver's number
+ * is. [id] is the identity the service assigned, so the profile survives a
+ * reinstall if that id is kept.
  */
 data class Driver(
-    val id: UUID = UUID.randomUUID(),
+    val id: String,
     val history: DrivingHistory,
-    val joinedAtEpochMillis: Long = System.currentTimeMillis()
+    /**
+     * Computed by the backend from [history]. Never recomputed locally: the app
+     * has no scoring model to recompute it with.
+     */
+    val score: RoadScore,
+    val joinedAtEpochSeconds: Long
 ) {
-    /**
-     * Derived, never stored. There is no way for a score to drift out of sync
-     * with the history it came from.
-     */
-    val score: RoadScore get() = RoadScore.from(history)
-
     val band: ExperienceBand get() = score.band
-
-    /**
-     * Updating your history keeps the same identity — you are the same driver
-     * after a birthday.
-     */
-    fun updating(newHistory: DrivingHistory): Driver = copy(history = newHistory)
 }
