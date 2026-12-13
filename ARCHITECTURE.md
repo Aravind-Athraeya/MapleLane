@@ -15,19 +15,49 @@ do when you come back to this in six months.
 ```
 
 `Sources/Domain` imports only `Foundation`. It has never heard of SwiftUI,
-MapKit, Core Data or URLSession. Everything else is allowed to know about the
-Domain; the Domain is not allowed to know about anything else.
+MapKit, Core Data or URLSession. Everything else may know about the Domain; the
+Domain may not know about anything else.
 
-This is not architectural purity for its own sake. Three concrete payoffs:
+Three concrete payoffs:
 
-1. **Tests run in milliseconds.** All 16 unit tests execute in 0.04 seconds
-   because nothing has to launch a simulator or build a view.
-2. **Storage is swappable.** Replacing in-memory storage with a database means
-   writing a new type that conforms to an existing protocol. No screen changes.
-3. **The map provider is swappable.** The domain's `Coordinate` is a plain
-   struct of two doubles. `Sources/Presentation/Map/CoordinateBridge.swift` is
-   the *only* file that converts to Apple's `CLLocationCoordinate2D`. Moving to
-   Google Maps means rewriting that one bridge file plus the map view.
+1. **Tests run in milliseconds.** All 36 unit tests execute in about 0.05
+   seconds because nothing launches a simulator or builds a view.
+2. **Storage is swappable.** Replacing in-memory storage with a database or a
+   live server means writing types that conform to existing protocols.
+3. **The map provider is swappable.** `Coordinate` is a plain struct of two
+   doubles. `Sources/Presentation/Map/CoordinateBridge.swift` is the *only*
+   file that converts to Apple's `CLLocationCoordinate2D`. Moving to Google
+   Maps means rewriting that one bridge plus the map view.
+
+## Privacy enforced by the type system
+
+This is the most important design decision in the codebase, so it goes first.
+
+The product rests on one promise: you never learn another driver's exact score.
+A comment saying so would be worth nothing. Instead there are two types.
+
+```swift
+struct Driver {          // you
+    let history: DrivingHistory
+    var score: RoadScore { RoadScore(history: history) }
+}
+
+struct NearbyDriver {    // everyone else
+    let band: ExperienceBand
+    let licenceClass: LicenceClass
+    // no score. no history. no name.
+}
+```
+
+`NearbyDriverRepository` returns `NearbyDriver`, never `Driver`. So no
+implementation of that port — in-memory today, a server client tomorrow — is
+even able to hand back someone else's number. A view cannot render what the
+value does not carry.
+
+`PrivacyModelTests` reflects over both types and fails if a `score`, `history`,
+`name`, `plate` or `licenceNumber` property ever appears. That is a mistake
+which would otherwise sail through review, because it would look like a
+harmless convenience.
 
 ## The layers
 
@@ -35,58 +65,59 @@ This is not architectural purity for its own sake. Three concrete payoffs:
 
 The business, expressed in Swift. No frameworks.
 
-**Value Objects** (`ValueObjects/`) are types that cannot exist in an invalid
-state. `ResidentName` is the clearest example:
+**Value Objects** (`ValueObjects/`) cannot exist in an invalid state.
+`DrivingHistory` is the clearest example. It refuses negative counts, refuses
+impossible year totals, and refuses a G1 licence held for a decade — because a
+G1 expires after five years, so that combination describes nobody. Every layer
+holding a `DrivingHistory` knows it is already coherent.
 
-```swift
-let name = try ResidentName("  Aravind  ")   // trimmed to "Aravind"
-try ResidentName("")                         // throws .nameIsEmpty
-try ResidentName("Aravind2")                 // throws .nameContainsDigits
-```
-
-Because the initialiser is the only way to make one, every layer that holds a
-`ResidentName` knows it is already valid. No screen re-checks for emptiness.
-That is the whole point: validation happens once, at the boundary, in the type.
+`RoadScore` holds the scoring model. It is the central business rule of the
+product, so it lives in one file where it can be changed once and have every
+screen, every test and any future server agree.
 
 **Entities** (`Entities/`) have identity that outlives their attributes.
-`Resident.renamed(to:)` returns a new value with the *same* `id` and
-`joinedAt`, because renaming a person does not create a different person. There
-is a test asserting exactly that.
+`Driver.updating(history:)` returns a new value with the *same* `id` and
+`joinedAt`, because you are the same driver after a birthday.
+
+`DriveSituation` is a read model rather than a stored thing. It exists because
+Drive mode is glanced at, not read, so the domain picks the single most
+important advisory rather than handing the UI a list and hoping it chooses
+well. Its priority rule is tested: a high-severity hotspot within 600 metres
+outranks a nearby learner, and band matters more than which car is closest.
 
 **Repository protocols** (`Repositories/`) are *ports*. The Domain declares
-what it needs; it does not say how. `ResidentRepository` has three methods and
-no opinion about databases.
+what it needs and says nothing about how.
 
-**Use Cases** (`UseCases/`) are application behaviour, one job per type.
-`SaveResidentNameUseCase` takes raw text, validates it into a `ResidentName`,
-decides whether this is a rename or a first save, and persists it. A view model
-calls it and does no thinking of its own.
-
-Use cases implement `callAsFunction`, so calling them reads naturally:
+**Use Cases** (`UseCases/`) are application behaviour, one job per type. They
+implement `callAsFunction`, so calls read naturally:
 
 ```swift
-let resident = try await saveResidentName(rawName: "Aravind")
+let driver = try await saveDrivingHistory(
+    yearsLicensed: 4, licenceClass: .g2,
+    atFaultCollisions: 0, insuranceClaims: 1
+)
 ```
 
 ### Data — `Sources/Data`
 
 Concrete implementations of the Domain's protocols.
 
-Every repository is an `actor`. Concurrent reads and writes are serialised by
-the compiler rather than by a lock someone has to remember to take. This is
-also why the repository protocols are `async` — it keeps the door open for a
-network or disk implementation later without changing a single call site.
+Every repository is an `actor`, so concurrent reads and writes are serialised
+by the compiler rather than by a lock someone must remember to take. That is
+also why the ports are `async`: it keeps the door open for a network
+implementation without changing a single call site.
 
-`SampleData` lives here, not in the Domain, because seed content is a detail of
-one particular storage implementation.
+`SampleCollisionData` lives here, not in the Domain, because seed content is a
+detail of one storage implementation. Its hotspot totals are derived from the
+hourly buckets so the two can never disagree, and a test enforces that.
 
 ### Presentation — `Sources/Presentation`
 
-One folder per screen, each with a View and a ViewModel.
+One folder per tab, each with a View and a ViewModel.
 
 ViewModels are `@MainActor final class ... : ObservableObject` with `@Published`
 properties. On iOS 17 this would be the `@Observable` macro; Swift 5.7.2 has no
-macros, so `ObservableObject` it is.
+macros.
 
 Screens that load data use `ViewState<Value>`:
 
@@ -95,25 +126,16 @@ enum ViewState<Value> { case idle, loading, loaded(Value), failed(String) }
 ```
 
 One enum instead of separate `isLoading` and `errorMessage` properties, so a
-screen cannot be loading and failed at the same time. Impossible states stay
-impossible.
+screen cannot be loading and failed at the same time.
 
-ViewModels hold **use cases**, never repositories. They never import MapKit or
-touch storage.
+ViewModels hold **use cases**, never repositories, and never import MapKit.
 
 ### App — `Sources/App`
 
-`AppDependencies` is the composition root: the single file that knows which
-concrete types exist. Every other file depends on protocols. Switching to a
-database is an edit here and nowhere else.
+`AppDependencies` is the composition root: the single file that names concrete
+types. Switching to a database or a live server is an edit here and nowhere else.
 
-```swift
-public var saveResidentName: SaveResidentNameUseCase {
-    SaveResidentNameUseCase(repository: residentRepository)
-}
-```
-
-Views receive it through their initialiser and build their own ViewModel:
+Views receive it and build their own ViewModel:
 
 ```swift
 public init(dependencies: AppDependencies) {
@@ -122,10 +144,7 @@ public init(dependencies: AppDependencies) {
 ```
 
 `StateObject(wrappedValue:)` takes an autoclosure, so the ViewModel is created
-once for the lifetime of the view, not on every redraw.
-
-`AppDependencies.preview()` returns a container seeded with predictable data,
-which is what SwiftUI previews and tests use.
+once for the view's lifetime, not on every redraw.
 
 ## Where the patterns come from
 
@@ -135,51 +154,64 @@ toolchain:
 | Source | What was taken |
 |---|---|
 | [kudoleh/iOS-Clean-Architecture-MVVM](https://github.com/kudoleh/iOS-Clean-Architecture-MVVM) | Layer split and the `AppDIContainer` idea. The closest match to this toolchain — it targets Swift 5.7 and iOS 15 |
-| [sergdort/ModernCleanArchitectureSwiftUI](https://github.com/sergdort/ModernCleanArchitectureSwiftUI) | DDD layer naming and the rule that Features see only Domain |
+| [sergdort/ModernCleanArchitectureSwiftUI](https://github.com/sergdort/ModernCleanArchitectureSwiftUI) | DDD layer naming and the rule that features see only the Domain |
 | [nalexn/clean-architecture-swiftui](https://github.com/nalexn/clean-architecture-swiftui) | Dependency container injected from the top rather than a global singleton |
-| [Dimillian/IceCubesApp](https://github.com/Dimillian/IceCubesApp) | Module decomposition shape — the folder layout mirrors what modules would be. Code is iOS 18 and unusable here |
-| [kickstarter/ios-oss](https://github.com/kickstarter/ios-oss) | Testing discipline: every decision lives somewhere that can be unit-tested without UI |
+| [Dimillian/IceCubesApp](https://github.com/Dimillian/IceCubesApp) | Module decomposition shape. Code is iOS 18 and unusable here |
+| [kickstarter/ios-oss](https://github.com/kickstarter/ios-oss) | Testing discipline: every decision lives somewhere unit-testable without UI |
 | [pointfreeco/isowords](https://github.com/pointfreeco/isowords) | Dependencies as substitutable values with live and test variants |
 
 The Composable Architecture was considered and rejected. Versions new enough to
-be pleasant require Swift macros; the last macro-free release, 0.59.x, has
-noticeably worse ergonomics. Plain MVVM over a Clean Architecture core gives
-most of the benefit here with none of that friction.
+be pleasant need Swift macros; the last macro-free release, 0.59.x, has
+noticeably worse ergonomics.
 
 ## Testing
 
 `Tests/DomainTests` compiles the Domain and Data sources directly into the test
-bundle. There is no `TEST_HOST`, so tests do not launch the app — which is why
-all 16 run in 0.04 seconds.
+bundle. There is no `TEST_HOST`, so tests do not launch the app.
 
-What is covered: value object validation, entity identity across renames, use
-case orchestration, sort ordering, and the summary aggregation.
+36 tests across six files:
 
-What is not covered yet: ViewModels and views. The ViewModels are written to be
-testable — they take dependencies through `init` — so adding those tests means
-constructing an `AppDependencies` with in-memory repositories and asserting on
-`@Published` values.
+| File | What it protects |
+|---|---|
+| `RoadScoreTests` | The scoring model, band coverage, clamping, breakdown arithmetic |
+| `PrivacyModelTests` | That `NearbyDriver` never gains a score or an identity |
+| `DrivingHistoryTests` | Validation, including the G1-for-a-decade contradiction |
+| `CollisionHotspotTests` | Peak window, severity thresholds, division by zero, seed consistency |
+| `DriveSituationTests` | Which advisory wins, and lane grouping |
+| `CoordinateTests` | Distance maths and that seed coordinates are actually in Hamilton |
+
+Not covered yet: ViewModels and views. The ViewModels take dependencies through
+`init`, so adding those tests means constructing an `AppDependencies` with
+in-memory repositories and asserting on `@Published` values.
 
 ## Next steps, in the order worth doing them
 
-1. **Make data survive a restart.** Write `UserDefaultsResidentRepository`
-   conforming to `ResidentRepository`, then change one line in
-   `AppDependencies`. Nothing else moves. This is the exercise that proves the
-   architecture to yourself.
-2. **Let reports pick a location.** Either a draggable map pin on the Report
-   screen or Core Location for the current position. The `Info.plist` already
-   carries the location usage string.
-3. **Add ViewModel tests**, starting with `ProfileViewModel`.
-4. **Split into local Swift packages.** `Sources/Domain` becomes a package that
+1. **Real collision data.** `SampleCollisionData` is invented. This is the half
+   of the product that works with zero other users, so it is what carries the
+   app until a network exists. Decide the Ontario source, the licence, and the
+   refresh cadence.
+2. **Core Location.** Your position is hard-coded to Mount Hope. The
+   `Info.plist` usage string is already there.
+3. **Persist the profile.** Write `UserDefaultsDriverRepository` conforming to
+   `DriverRepository`, then change one line in `AppDependencies`.
+4. **ViewModel tests**, starting with `ProfileViewModel`.
+5. **Split into local Swift packages.** `Sources/Domain` becomes a package that
    physically cannot import SwiftUI, so the compiler enforces the rule the
-   folder structure currently only suggests. This is what every large app in
-   the table above eventually does.
-5. **Snapshot tests**, following the ios-oss approach, once the screens settle.
+   folder structure currently only suggests.
+
+## Open questions the code cannot answer
+
+- **The cold start.** One driver on the road sees nobody. Insights has to carry
+  the app until the network exists, which argues for making it the lead feature.
+- **Honest answers.** Nothing stops a driver claiming a clean record. Insurer
+  verification would fix it and would break the no-identity rule. Probably a
+  self-declared versus verified badge.
+- **The screen itself.** An app that makes people look down while driving is a
+  net harm. Drive mode may have to be audio-first, or CarPlay only.
 
 ## Conventions
 
-- Canadian spelling in user-facing copy: *neighbour*, *colour*.
-- Domain errors describe what is wrong; the Presentation layer decides how to
-  phrase it for a person.
-- Comments explain *why*, not *what*. The code says what it does.
-- Anything named `InMemory*` is temporary by design.
+- Canadian spelling in user-facing copy: *licence* as a noun, *neighbour*, *colour*.
+- Domain errors describe what is wrong; the Presentation layer phrases it.
+- Comments explain *why*, not *what*.
+- Anything named `InMemory*` or `Sample*` is temporary by design.

@@ -3,7 +3,6 @@ import SwiftUI
 public struct ProfileView: View {
 
     @StateObject private var viewModel: ProfileViewModel
-    @FocusState private var nameFieldFocused: Bool
 
     public init(dependencies: AppDependencies) {
         _viewModel = StateObject(wrappedValue: ProfileViewModel(dependencies: dependencies))
@@ -11,101 +10,262 @@ public struct ProfileView: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("First name", text: $viewModel.nameInput)
-                        .textContentType(.givenName)
-                        .autocorrectionDisabled()
-                        .focused($nameFieldFocused)
-                        .submitLabel(.done)
-                        .onSubmit { Task { await viewModel.save() } }
-                } header: {
-                    Text("Your name")
-                } footer: {
-                    Text("No account needed. Your name is kept on this device for "
-                         + "the current session and is attached to anything you report.")
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                    scoreCard
+                    disclosureNote
+                    experienceForm
+                    breakdown
+                    privacyCard
+                    actions
                 }
-
-                if let message = viewModel.errorMessage {
-                    Section {
-                        Label(message, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundColor(Theme.Palette.urgent)
-                            .font(.subheadline)
-                    }
-                }
-
-                Section {
-                    Button {
-                        nameFieldFocused = false
-                        Task { await viewModel.save() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if viewModel.isSaving {
-                                ProgressView()
-                            } else {
-                                Text("Save").fontWeight(.semibold)
-                            }
-                            Spacer()
-                        }
-                    }
-                    .disabled(!viewModel.canSave)
-                }
-
-                if let resident = viewModel.resident {
-                    Section("Saved") {
-                        LabeledRow(label: "Name", value: resident.name.value)
-                        LabeledRow(
-                            label: "Joined",
-                            value: resident.joinedAt.formatted(date: .abbreviated, time: .shortened)
-                        )
-                        Button("Clear my name", role: .destructive) {
-                            Task { await viewModel.signOut() }
-                        }
-                    }
-                }
+                .padding(Theme.Spacing.m)
             }
-            .navigationTitle("Profile")
-            .overlay(alignment: .top) {
-                if viewModel.didJustSave {
-                    SavedBanner()
-                        .padding(.top, Theme.Spacing.s)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .animation(.easeInOut(duration: 0.25), value: viewModel.didJustSave)
+            .background(Theme.Palette.asphalt900.ignoresSafeArea())
+            .navigationTitle("Your profile")
             .task { await viewModel.onAppear() }
         }
     }
-}
 
-private struct LabeledRow: View {
-    let label: String
-    let value: String
+    // MARK: Score
 
-    var body: some View {
-        HStack {
-            Text(label)
-            Spacer()
-            Text(value).foregroundColor(.secondary)
+    @ViewBuilder
+    private var scoreCard: some View {
+        if let score = viewModel.previewScore {
+            VStack(spacing: Theme.Spacing.s) {
+                TokenLabel("Road score")
+                Text("\(score.value)")
+                    .font(.system(size: 64, weight: .semibold, design: .monospaced))
+                    .foregroundColor(Theme.Palette.paint)
+                BandChip(score.band)
+                bandScale(current: score)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, Theme.Spacing.m)
+            .cardStyle()
         }
     }
-}
 
-private struct SavedBanner: View {
-    var body: some View {
-        Label("Saved", systemImage: "checkmark.circle.fill")
-            .font(.subheadline.weight(.semibold))
-            .foregroundColor(.white)
-            .padding(.horizontal, Theme.Spacing.m)
-            .padding(.vertical, Theme.Spacing.s)
-            .background(Capsule().fill(Theme.Palette.calm))
-            .shadow(radius: 4, y: 2)
+    /// The full 0–100 scale with the four bands in proportion, so a driver can
+    /// see where they sit rather than just reading a number.
+    private func bandScale(current: RoadScore) -> some View {
+        VStack(spacing: 6) {
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    HStack(spacing: 0) {
+                        ForEach(ExperienceBand.allCases, id: \.self) { band in
+                            Rectangle()
+                                .fill(band.tint)
+                                .frame(width: geometry.size.width * widthFraction(of: band))
+                        }
+                    }
+                    .clipShape(Capsule())
+
+                    Capsule()
+                        .fill(Theme.Palette.paint)
+                        .frame(width: 3, height: 16)
+                        .offset(x: geometry.size.width * CGFloat(current.value) / 100 - 1.5)
+                }
+            }
+            .frame(height: 16)
+
+            HStack {
+                Text("0").monospacedDigit()
+                Spacer()
+                Text("100").monospacedDigit()
+            }
+            .font(.system(size: 10, design: .monospaced))
+            .foregroundColor(Theme.Palette.paintFaint)
+        }
+        .padding(.top, Theme.Spacing.xs)
+        .padding(.horizontal, Theme.Spacing.s)
+    }
+
+    private func widthFraction(of band: ExperienceBand) -> CGFloat {
+        let span = band.scoreRange.upperBound - band.scoreRange.lowerBound + 1
+        return CGFloat(span) / 101
+    }
+
+    private var disclosureNote: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.s) {
+            Image(systemName: "lock.shield.fill")
+                .foregroundColor(Theme.Palette.brick)
+            Text("Four questions. No name, no licence number, no plate.")
+                .font(.footnote)
+                .foregroundColor(Theme.Palette.paintDim)
+        }
+    }
+
+    // MARK: Form
+
+    private var experienceForm: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            TokenLabel("Your experience")
+
+            stepperRow(
+                "Years licensed",
+                value: $viewModel.yearsLicensed,
+                range: 0...DrivingHistory.maxYears
+            )
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                Text("Licence class")
+                    .font(.subheadline)
+                    .foregroundColor(Theme.Palette.paintDim)
+                Picker("Licence class", selection: $viewModel.licenceClass) {
+                    ForEach(LicenceClass.allCases, id: \.self) { licence in
+                        Text(licence.displayName).tag(licence)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text(viewModel.licenceClass.longDescription)
+                    .font(.caption)
+                    .foregroundColor(Theme.Palette.paintFaint)
+            }
+
+            stepperRow(
+                "At-fault collisions",
+                caption: "Last five years",
+                value: $viewModel.atFaultCollisions,
+                range: 0...20
+            )
+
+            stepperRow(
+                "Insurance claims",
+                caption: "Last five years",
+                value: $viewModel.insuranceClaims,
+                range: 0...20
+            )
+        }
+        .cardStyle()
+    }
+
+    private func stepperRow(
+        _ title: String,
+        caption: String? = nil,
+        value: Binding<Int>,
+        range: ClosedRange<Int>
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Stepper(value: value, in: range) {
+                HStack {
+                    Text(title)
+                        .font(.subheadline)
+                        .foregroundColor(Theme.Palette.paintDim)
+                    Spacer()
+                    Text("\(value.wrappedValue)")
+                        .font(.system(size: 19, weight: .semibold, design: .monospaced))
+                        .foregroundColor(Theme.Palette.paint)
+                }
+            }
+            if let caption {
+                Text(caption)
+                    .font(.caption2)
+                    .foregroundColor(Theme.Palette.paintFaint)
+            }
+        }
+    }
+
+    // MARK: Breakdown
+
+    @ViewBuilder
+    private var breakdown: some View {
+        if !viewModel.previewContributions.isEmpty {
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                TokenLabel("What builds it")
+                ForEach(viewModel.previewContributions) { item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text(item.label)
+                                .font(.subheadline)
+                                .foregroundColor(Theme.Palette.paintDim)
+                            Spacer()
+                            Text(item.points > 0 ? "+\(item.points)" : "\(item.points)")
+                                .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                                .foregroundColor(item.isPenalty
+                                                 ? Theme.Palette.mapleRed
+                                                 : Theme.Palette.paint)
+                        }
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Theme.Palette.asphalt600)
+                                Capsule()
+                                    .fill(item.isPenalty
+                                          ? Theme.Palette.mapleRed
+                                          : Theme.Palette.brick)
+                                    .frame(width: geometry.size.width * item.fraction)
+                            }
+                        }
+                        .frame(height: 4)
+                    }
+                }
+            }
+            .cardStyle()
+        }
+    }
+
+    @ViewBuilder
+    private var privacyCard: some View {
+        if let score = viewModel.previewScore {
+            HStack(alignment: .top, spacing: Theme.Spacing.s) {
+                Image(systemName: "eye.fill")
+                    .foregroundColor(Theme.Palette.brick)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("What other drivers see")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(Theme.Palette.paint)
+                    Text("Only the word \(score.band.displayName). Never your number, never these answers.")
+                        .font(.caption)
+                        .foregroundColor(Theme.Palette.paintDim)
+                }
+            }
+            .cardStyle()
+        }
+    }
+
+    // MARK: Actions
+
+    private var actions: some View {
+        VStack(spacing: Theme.Spacing.s) {
+            if let message = viewModel.errorMessage {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundColor(Theme.Palette.mapleRed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Button {
+                Task { await viewModel.save() }
+            } label: {
+                HStack {
+                    Spacer()
+                    if viewModel.isSaving {
+                        ProgressView()
+                    } else {
+                        Text(viewModel.didJustSave && !viewModel.hasUnsavedChanges
+                             ? "Saved" : "Save profile")
+                            .fontWeight(.semibold)
+                    }
+                    Spacer()
+                }
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(viewModel.isSaving)
+
+            if viewModel.savedDriver != nil {
+                Button("Clear my profile", role: .destructive) {
+                    Task { await viewModel.clear() }
+                }
+                .font(.footnote)
+            }
+        }
     }
 }
 
 struct ProfileView_Previews: PreviewProvider {
     static var previews: some View {
-        ProfileView(dependencies: AppDependencies.preview())
+        ProfileView(dependencies: .preview())
+            .preferredColorScheme(.dark)
     }
 }

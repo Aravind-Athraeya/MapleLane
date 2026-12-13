@@ -3,14 +3,17 @@ import SwiftUI
 @main
 struct MapleLaneApp: App {
 
-    /// Owned here and handed down, so there is exactly one container per app run.
+    /// Owned here and handed down, so there is exactly one container per run.
     @StateObject private var dependencies = AppDependencies()
 
     var body: some Scene {
         WindowGroup {
             RootTabView(dependencies: dependencies)
                 .environmentObject(dependencies)
-                .tint(Theme.Palette.maple)
+                .tint(Theme.Palette.brick)
+                // Asphalt is the design, not a system preference. This app is
+                // looked at behind a windshield, frequently at night.
+                .preferredColorScheme(.dark)
         }
     }
 }

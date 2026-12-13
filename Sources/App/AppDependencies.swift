@@ -2,72 +2,68 @@ import Foundation
 
 /// The composition root: the one place that knows which concrete types exist.
 ///
-/// Every other file depends on protocols only. Swapping the in-memory stores
-/// for a database or an API means editing this file and nothing else — which
+/// Every other file depends on protocols. Swapping the in-memory stores for a
+/// database or a live server means editing this file and nothing else — which
 /// is the practical payoff of the dependency rule.
-///
-/// Pattern reference: `AppDIContainer` in kudoleh/iOS-Clean-Architecture-MVVM
-/// and the environment-injected `DIContainer` in nalexn/clean-architecture-swiftui.
 @MainActor
 public final class AppDependencies: ObservableObject {
 
-    // MARK: Repositories (the only place concrete types are named)
-
-    private let residentRepository: ResidentRepository
-    private let alertRepository: SafetyAlertRepository
-    private let incidentRepository: IncidentRepository
+    private let driverRepository: DriverRepository
+    private let nearbyDriverRepository: NearbyDriverRepository
+    private let collisionRepository: CollisionDataRepository
 
     public init(
-        residentRepository: ResidentRepository = InMemoryResidentRepository(),
-        alertRepository: SafetyAlertRepository = InMemorySafetyAlertRepository(),
-        incidentRepository: IncidentRepository = InMemoryIncidentRepository()
+        driverRepository: DriverRepository = InMemoryDriverRepository(),
+        nearbyDriverRepository: NearbyDriverRepository = InMemoryNearbyDriverRepository(),
+        collisionRepository: CollisionDataRepository = InMemoryCollisionDataRepository()
     ) {
-        self.residentRepository = residentRepository
-        self.alertRepository = alertRepository
-        self.incidentRepository = incidentRepository
+        self.driverRepository = driverRepository
+        self.nearbyDriverRepository = nearbyDriverRepository
+        self.collisionRepository = collisionRepository
     }
 
     // MARK: Use cases
 
-    public var saveResidentName: SaveResidentNameUseCase {
-        SaveResidentNameUseCase(repository: residentRepository)
+    public var saveDrivingHistory: SaveDrivingHistoryUseCase {
+        SaveDrivingHistoryUseCase(repository: driverRepository)
     }
 
-    public var loadResident: LoadResidentUseCase {
-        LoadResidentUseCase(repository: residentRepository)
+    public var loadDriver: LoadDriverUseCase {
+        LoadDriverUseCase(repository: driverRepository)
     }
 
-    public var signOutResident: SignOutResidentUseCase {
-        SignOutResidentUseCase(repository: residentRepository)
+    public var clearDriverProfile: ClearDriverProfileUseCase {
+        ClearDriverProfileUseCase(repository: driverRepository)
     }
 
-    public var fetchSafetyAlerts: FetchSafetyAlertsUseCase {
-        FetchSafetyAlertsUseCase(repository: alertRepository)
+    public var fetchNearbyDrivers: FetchNearbyDriversUseCase {
+        FetchNearbyDriversUseCase(repository: nearbyDriverRepository)
     }
 
-    public var fetchIncidents: FetchIncidentsUseCase {
-        FetchIncidentsUseCase(repository: incidentRepository)
+    public var fetchCollisionHotspots: FetchCollisionHotspotsUseCase {
+        FetchCollisionHotspotsUseCase(repository: collisionRepository)
     }
 
-    public var reportIncident: ReportIncidentUseCase {
-        ReportIncidentUseCase(repository: incidentRepository)
-    }
-
-    public var loadNeighbourhoodSummary: LoadNeighbourhoodSummaryUseCase {
-        LoadNeighbourhoodSummaryUseCase(
-            loadResident: loadResident,
-            fetchAlerts: fetchSafetyAlerts,
-            fetchIncidents: fetchIncidents
+    public var loadDriveSituation: LoadDriveSituationUseCase {
+        LoadDriveSituationUseCase(
+            fetchNearbyDrivers: fetchNearbyDrivers,
+            collisionRepository: collisionRepository
         )
     }
 }
 
 public extension AppDependencies {
-    /// A container wired with predictable data, for SwiftUI previews and tests.
+    /// A container seeded with a known driver, for previews and tests.
     static func preview() -> AppDependencies {
-        AppDependencies(
-            residentRepository: InMemoryResidentRepository(
-                seed: (try? ResidentName("Aravind")).map { Resident(name: $0) }
+        let history = try? DrivingHistory(
+            yearsLicensed: 4,
+            licenceClass: .g2,
+            atFaultCollisions: 0,
+            insuranceClaims: 1
+        )
+        return AppDependencies(
+            driverRepository: InMemoryDriverRepository(
+                seed: history.map { Driver(history: $0) }
             )
         )
     }

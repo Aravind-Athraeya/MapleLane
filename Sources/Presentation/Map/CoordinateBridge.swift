@@ -18,11 +18,35 @@ extension Coordinate {
 }
 
 extension MKCoordinateRegion {
-    static func around(_ coordinate: Coordinate, metres: CLLocationDistance = 1_800) -> MKCoordinateRegion {
+    static func around(
+        _ coordinate: Coordinate,
+        metres: CLLocationDistance = 3_200
+    ) -> MKCoordinateRegion {
         MKCoordinateRegion(
             center: coordinate.clCoordinate,
             latitudinalMeters: metres,
             longitudinalMeters: metres
         )
+    }
+}
+
+/// One annotation type for the map, so a single `annotationItems` call can
+/// place both drivers and hotspots.
+enum MapMarker: Identifiable {
+    case driver(NearbyDriver)
+    case hotspot(CollisionHotspot)
+
+    var id: UUID {
+        switch self {
+        case .driver(let driver):   return driver.id
+        case .hotspot(let hotspot): return hotspot.id
+        }
+    }
+
+    var coordinate: Coordinate {
+        switch self {
+        case .driver(let driver):   return driver.coordinate
+        case .hotspot(let hotspot): return hotspot.coordinate
+        }
     }
 }

@@ -2,43 +2,69 @@ import Foundation
 
 /// Drives the Profile screen.
 ///
-/// It holds no business rules of its own. Validation lives in `ResidentName`,
-/// persistence lives behind `ResidentRepository`, and this class only decides
-/// what the screen should currently show. That is why it is testable without
-/// launching any UI.
+/// It holds no business rules of its own. Validation lives in `DrivingHistory`,
+/// the scoring model lives in `RoadScore`, and persistence lives behind
+/// `DriverRepository`. This class only decides what the screen should show.
 @MainActor
 public final class ProfileViewModel: ObservableObject {
 
-    @Published public var nameInput: String = ""
-    @Published public private(set) var resident: Resident?
+    @Published public var yearsLicensed: Int = 0
+    @Published public var licenceClass: LicenceClass = .g2
+    @Published public var atFaultCollisions: Int = 0
+    @Published public var insuranceClaims: Int = 0
+
+    @Published public private(set) var savedDriver: Driver?
     @Published public private(set) var errorMessage: String?
     @Published public private(set) var isSaving: Bool = false
     @Published public private(set) var didJustSave: Bool = false
 
-    private let saveResidentName: SaveResidentNameUseCase
-    private let loadResident: LoadResidentUseCase
-    private let signOutResident: SignOutResidentUseCase
+    private let saveDrivingHistory: SaveDrivingHistoryUseCase
+    private let loadDriver: LoadDriverUseCase
+    private let clearProfile: ClearDriverProfileUseCase
 
     public init(dependencies: AppDependencies) {
-        self.saveResidentName = dependencies.saveResidentName
-        self.loadResident = dependencies.loadResident
-        self.signOutResident = dependencies.signOutResident
+        self.saveDrivingHistory = dependencies.saveDrivingHistory
+        self.loadDriver = dependencies.loadDriver
+        self.clearProfile = dependencies.clearDriverProfile
     }
 
-    public var canSave: Bool {
-        !nameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSaving
+    /// A live score for whatever is currently in the form, so the number moves
+    /// as the driver answers rather than only after saving.
+    public var previewScore: RoadScore? {
+        guard let history = try? DrivingHistory(
+            yearsLicensed: yearsLicensed,
+            licenceClass: licenceClass,
+            atFaultCollisions: atFaultCollisions,
+            insuranceClaims: insuranceClaims
+        ) else { return nil }
+        return RoadScore(history: history)
     }
 
-    public var greeting: String {
-        guard let resident else { return "Welcome to Maple Lane" }
-        return "Hello, \(resident.name.value)"
+    public var previewContributions: [RoadScore.Contribution] {
+        guard let history = try? DrivingHistory(
+            yearsLicensed: yearsLicensed,
+            licenceClass: licenceClass,
+            atFaultCollisions: atFaultCollisions,
+            insuranceClaims: insuranceClaims
+        ), let score = previewScore else { return [] }
+        return score.contributions(for: history)
+    }
+
+    public var hasUnsavedChanges: Bool {
+        guard let saved = savedDriver else { return true }
+        return saved.history.yearsLicensed != yearsLicensed
+            || saved.history.licenceClass != licenceClass
+            || saved.history.atFaultCollisions != atFaultCollisions
+            || saved.history.insuranceClaims != insuranceClaims
     }
 
     public func onAppear() async {
-        resident = await loadResident()
-        if let resident, nameInput.isEmpty {
-            nameInput = resident.name.value
-        }
+        guard let driver = await loadDriver() else { return }
+        savedDriver = driver
+        yearsLicensed = driver.history.yearsLicensed
+        licenceClass = driver.history.licenceClass
+        atFaultCollisions = driver.history.atFaultCollisions
+        insuranceClaims = driver.history.insuranceClaims
     }
 
     public func save() async {
@@ -48,19 +74,27 @@ public final class ProfileViewModel: ObservableObject {
         defer { isSaving = false }
 
         do {
-            resident = try await saveResidentName(rawName: nameInput)
+            savedDriver = try await saveDrivingHistory(
+                yearsLicensed: yearsLicensed,
+                licenceClass: licenceClass,
+                atFaultCollisions: atFaultCollisions,
+                insuranceClaims: insuranceClaims
+            )
             didJustSave = true
         } catch {
             // The domain decides what is wrong; the view model decides how to say it.
             errorMessage = (error as? LocalizedError)?.errorDescription
-                ?? "That name could not be saved."
+                ?? "That profile could not be saved."
         }
     }
 
-    public func signOut() async {
-        await signOutResident()
-        resident = nil
-        nameInput = ""
+    public func clear() async {
+        await clearProfile()
+        savedDriver = nil
+        yearsLicensed = 0
+        licenceClass = .g2
+        atFaultCollisions = 0
+        insuranceClaims = 0
         didJustSave = false
         errorMessage = nil
     }
