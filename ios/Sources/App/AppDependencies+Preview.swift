@@ -14,7 +14,9 @@ public extension AppDependencies {
             driverRepository: StubDriverRepository(driver: driver),
             nearbyDriverRepository: StubNearbyDriverRepository(),
             collisionRepository: StubCollisionDataRepository(),
-            driveSituationRepository: StubDriveSituationRepository(situation: situation)
+            driveSituationRepository: StubDriveSituationRepository(situation: situation),
+            driveSessionRepository: StubDriveSessionRepository(),
+            location: LocationService()
         )
     }
 }

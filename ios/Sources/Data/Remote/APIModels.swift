@@ -67,6 +67,38 @@ enum API {
         let bands: [ScoringBandDTO]
     }
 
+    // MARK: Drive sessions
+
+    struct VehiclePayload: Encodable {
+        let colour: String
+        let body: String
+    }
+
+    struct StartSessionPayload: Encodable {
+        let driverID: String
+        let vehicle: VehiclePayload?
+    }
+
+    struct BroadcastPayload: Encodable {
+        let latitude: Double
+        let longitude: Double
+        let lane: String
+        let relativeDistanceMetres: Double
+    }
+
+    struct SessionDTO: Codable {
+        let id: String
+        let startedAt: Date
+        let expiresAt: Date
+        let describes: String
+        let positionTtlSeconds: Int
+    }
+
+    struct VehicleDTO: Codable {
+        let colour: String
+        let body: String
+    }
+
     // MARK: Nearby drivers
 
     struct CoordinateDTO: Codable {
@@ -93,6 +125,16 @@ enum API {
         let relativeDistanceMetres: Double
         let isImmediate: Bool
         let isAhead: Bool
+        /// Opt-in, absent when the driver shared no descriptor.
+        let vehicle: VehicleDTO?
+        /// How to refer to them: "the silver sedan", or a positional
+        /// fallback. Phrased by the service so all three clients agree.
+        ///
+        /// Optional so an older service that does not send it still decodes.
+        /// The fallback below repeats the server's positional wording, which
+        /// is a small duplication bought deliberately: a driver with no label
+        /// at all is worse than one labelled twice the same way.
+        let describes: String?
     }
 
     // MARK: Hotspots
@@ -200,6 +242,18 @@ extension API.ScoringModelDTO {
     }
 }
 
+extension API.SessionDTO {
+    var domain: DriveSession {
+        DriveSession(
+            id: id,
+            startedAt: startedAt,
+            expiresAt: expiresAt,
+            describes: describes,
+            positionTTL: TimeInterval(positionTtlSeconds)
+        )
+    }
+}
+
 extension API.HistoryDTO {
     /// - Throws: `ValidationError` if the server ever sends a history this app
     ///   considers impossible. It should not — the service validates harder
@@ -235,8 +289,28 @@ extension API.NearbyDriverDTO {
             coordinate: coordinate.domain,
             lane: LanePosition(rawValue: lane) ?? .centre,
             relativeDistanceMetres: relativeDistanceMetres,
-            isImmediate: isImmediate
+            isImmediate: isImmediate,
+            vehicle: vehicle.flatMap { dto in
+                guard
+                    let colour = Vehicle.Colour(rawValue: dto.colour),
+                    let body = Vehicle.Body(rawValue: dto.body)
+                else { return nil }
+                return Vehicle(colour: colour, body: body)
+            },
+            describes: describes ?? Self.positional(
+                lane: LanePosition(rawValue: lane) ?? .centre,
+                isAhead: isAhead
+            )
         )
+    }
+
+    /// Mirrors `DescribeOrPosition` in backend/pkg/domain/vehicle.go.
+    private static func positional(lane: LanePosition, isAhead: Bool) -> String {
+        switch lane {
+        case .left:   return "the driver on your left"
+        case .right:  return "the driver on your right"
+        case .centre: return isAhead ? "the driver ahead of you" : "the driver behind you"
+        }
     }
 }
 

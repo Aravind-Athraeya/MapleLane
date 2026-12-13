@@ -137,10 +137,16 @@ def main():
     resources = [f for f in source_files if f.endswith(".xcassets")]
     info_plist = next((f for f in source_files if os.path.basename(f) == "Info.plist"), None)
 
-    # Domain and Data compile into the test bundle too, so domain tests run
-    # without launching the app in a simulator.
+    # Every source compiles into the test bundle, so domain *and* view model
+    # tests run without launching the app in a simulator.
+    #
+    # The one exclusion is MapleLaneApp.swift: it carries @main, and a second
+    # entry point in the test bundle fails to link. Picking layers one by one
+    # was tried and is a trap — a view model drags in its view, which drags in
+    # the design system, and the list goes stale the first time anyone adds a
+    # folder.
     testable = [f for f in swift_sources
-                if "/Domain/" in f or "/Data/" in f]
+                if os.path.basename(f) != "MapleLaneApp.swift"]
 
     for f in source_files + test_files:
         file_ref(f)

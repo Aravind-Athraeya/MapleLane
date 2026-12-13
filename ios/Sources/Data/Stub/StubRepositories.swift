@@ -90,6 +90,45 @@ public struct StubDriveSituationRepository: DriveSituationRepository {
     }
 }
 
+/// A drive session that starts instantly and records what it was told.
+public actor StubDriveSessionRepository: DriveSessionRepository {
+
+    private var session: DriveSession?
+    private let failing: APIClient.Failure?
+    /// Positions this stub was asked to broadcast, so a test can assert on
+    /// what the app actually sent.
+    public private(set) var broadcasts: [DrivePosition] = []
+
+    public init(failing: APIClient.Failure? = nil) {
+        self.failing = failing
+    }
+
+    public var current: DriveSession? { session }
+
+    public func start(vehicle: Vehicle?) async throws -> DriveSession {
+        if let failing { throw failing }
+        let started = DriveSession(
+            id: "stub-session",
+            startedAt: Date(),
+            expiresAt: Date().addingTimeInterval(4 * 3600),
+            describes: vehicle?.describes ?? "a driver near you",
+            positionTTL: 120
+        )
+        session = started
+        return started
+    }
+
+    public func broadcast(_ position: DrivePosition) async throws {
+        if let failing { throw failing }
+        guard session != nil else { throw APIClient.Failure.notFound }
+        broadcasts.append(position)
+    }
+
+    public func end() async {
+        session = nil
+    }
+}
+
 // MARK: - Canned values
 
 public extension Driver {
@@ -127,7 +166,8 @@ public extension NearbyDriver {
         licenceClass: LicenceClass = .g1,
         lane: LanePosition = .right,
         metres: Double = 34,
-        isImmediate: Bool = true
+        isImmediate: Bool = true,
+        vehicle: Vehicle? = nil
     ) -> NearbyDriver {
         NearbyDriver(
             id: id,
@@ -137,7 +177,9 @@ public extension NearbyDriver {
             coordinate: Coordinate(latitude: 43.1597, longitude: -79.9229),
             lane: lane,
             relativeDistanceMetres: metres,
-            isImmediate: isImmediate
+            isImmediate: isImmediate,
+            vehicle: vehicle,
+            describes: vehicle?.describes ?? "a driver near you"
         )
     }
 

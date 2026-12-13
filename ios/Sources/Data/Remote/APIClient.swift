@@ -71,6 +71,14 @@ public actor APIClient {
         return try await send(request)
     }
 
+    /// For endpoints that accept a body and return 204.
+    public func putNoContent<Body: Encodable>(_ path: String, body: Body) async throws {
+        var request = request(method: "PUT", path: path)
+        request.httpBody = try encoder.encode(body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        _ = try await data(for: request)
+    }
+
     /// For endpoints that return 204 and no body.
     public func delete(_ path: String) async throws {
         _ = try await data(for: request(method: "DELETE", path: path))

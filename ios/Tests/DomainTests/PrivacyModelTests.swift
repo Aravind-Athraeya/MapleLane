@@ -25,8 +25,14 @@ final class PrivacyModelTests: XCTestCase {
     }
 
     func testNearbyDriverExposesNoIdentifyingDetail() {
+        // Note "vehicle" is absent from this list and present in the profile
+        // one below. That single word is the whole design: a descriptor
+        // attached to one drive and discarded with it helps a stranger point
+        // at a car at a junction; the same descriptor attached to a person is
+        // a durable identifier.
         let properties = Mirror(reflecting: sample).children.compactMap(\.label)
-        for forbidden in ["name", "firstName", "lastName", "plate", "licenceNumber", "vehicle"] {
+        for forbidden in ["name", "firstName", "lastName", "plate",
+                          "licenceNumber", "driverId", "driverID"] {
             XCTAssertFalse(properties.contains(forbidden),
                            "NearbyDriver must never carry \(forbidden)")
         }
@@ -60,12 +66,18 @@ final class PrivacyModelTests: XCTestCase {
             bandGuidance: "", licenceClass: "g1", licenceDisplayName: "G1",
             coordinate: .init(latitude: 0, longitude: 0),
             lane: "right", laneDisplayName: "Right",
-            relativeDistanceMetres: 0, isImmediate: true, isAhead: true
+            relativeDistanceMetres: 0, isImmediate: true, isAhead: true,
+            vehicle: nil, describes: "the driver on your left"
         )).children.compactMap(\.label)
 
         for forbidden in ["score", "history", "yearsLicensed",
                           "atFaultCollisions", "insuranceClaims",
-                          "name", "plate", "licenceNumber"] {
+                          "name", "plate", "licenceNumber",
+                          // A durable identifier is a tracking vector even
+                          // when nobody can decode it. The public id is a
+                          // per-drive pseudonym; a driverId here would be the
+                          // leak this release closed.
+                          "driverId"] {
             XCTAssertFalse(properties.contains(forbidden),
                            "NearbyDriverDTO gained \(forbidden). Another driver's "
                            + "record must never cross the wire.")
@@ -145,5 +157,40 @@ final class PrivacyModelTests: XCTestCase {
             "RoadScore is a carrier for the service's answer. If it gains the "
             + "inputs to a calculation, local scoring has come back."
         )
+    }
+}
+
+
+// MARK: - The pseudonym
+
+extension PrivacyModelTests {
+
+    /// The leak this release closed: `/nearby-drivers` served a permanent
+    /// driver UUID, so anyone in range could recognise the same driver
+    /// tomorrow.
+    ///
+    /// The rotation itself is the service's job and is tested there. What
+    /// this pins is that the app treats the id as disposable — nothing here
+    /// should be built on it meaning anything after the drive.
+    func testTheNearbyIdIsDocumentedAsDisposable() {
+        let driver = NearbyDriver.stub(id: "a-drive-session")
+
+        // No property on this type carries a durable identity.
+        let properties = Mirror(reflecting: driver).children.compactMap(\.label)
+        for forbidden in ["driverId", "driverID", "accountId", "deviceId"] {
+            XCTAssertFalse(properties.contains(forbidden),
+                           "NearbyDriver gained \(forbidden), which outlives the drive")
+        }
+    }
+
+    /// A vehicle belongs to a drive, never to a person.
+    func testTheVehicleDescriptorIsOnTheDriveNotTheProfile() {
+        let nearby = NearbyDriver.stub(vehicle: Vehicle(colour: .silver, body: .sedan))
+        XCTAssertEqual(nearby.describes, "the silver sedan")
+
+        for field in Mirror(reflecting: Driver.stub).children.compactMap(\.label) {
+            XCTAssertFalse(field.lowercased().contains("vehicle"),
+                           "a vehicle on a profile outlives the drive it belongs to")
+        }
     }
 }
