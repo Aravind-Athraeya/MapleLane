@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Asphalt is the design, not a system preference: this app is looked at
+      behind a windshield, frequently at night. Compose paints everything, so
+      the platform theme only needs to stop the window flashing white.
+    -->
+    <style name="Theme.MapleLane" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#15171A</item>
+        <item name="android:statusBarColor">#15171A</item>
+        <item name="android:navigationBarColor">#1B1E22</item>
+    </style>
+</resources>

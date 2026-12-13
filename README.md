@@ -19,9 +19,12 @@ It is two things on top of a map:
 | Path | What it holds |
 |---|---|
 | [`ios/`](ios/) | The iOS app. SwiftUI, Clean Architecture, 36 domain tests |
+| [`android/`](android/) | The Android app. Jetpack Compose, three Gradle modules, 45 unit tests |
 
-Start with [`ios/README.md`](ios/README.md) for how to build and run it, and
-[`ios/ARCHITECTURE.md`](ios/ARCHITECTURE.md) for how it is put together.
+Both run the same domain model, the same scoring, and the same privacy rules.
+Start with [`ios/ARCHITECTURE.md`](ios/ARCHITECTURE.md) for how the layering
+works; [`android/README.md`](android/README.md) covers where the two builds
+differ.
 
 ## Status
 
