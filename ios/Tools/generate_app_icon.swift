@@ -1,11 +1,11 @@
 #!/usr/bin/env swift
 
-// Draws the Maple Lane app icon: a four-leaf clover cut from a course of
-// maple-amber bricks, on asphalt.
+// Draws the Maple Lane app icon: the clover from a deck of cards, cut from a
+// course of maple-amber bricks, on asphalt.
 //
-// The silhouette is a clover rather than a maple leaf because a maple's spikes
-// vanish at home-screen size, while rounded lobes only get softer. The bricks
-// and the amber are what carry the name.
+// A club rather than a maple leaf because a maple's spikes vanish at
+// home-screen size; three bold circles do not. The brick and the amber are
+// what carry the name.
 //
 // Run from the ios/ directory:
 //     swift Tools/generate_app_icon.swift
@@ -46,68 +46,54 @@ func brickColour(seed: Int) -> CGColor {
 
 // MARK: - The clover
 
-/// Four rounded leaflets around a centre, each notched at its tip, plus a stem.
+/// The clubs suit: three circular lobes at 120 degrees, plus a flared stem.
 ///
-/// Rounded lobes beat the sharp maple points at icon sizes: a spike thinner
-/// than a couple of pixels disappears into the background at 60 points, while
-/// a curve just gets softer.
-func leafletPath(centre: CGPoint, angle: CGFloat, length: CGFloat, halfWidth: CGFloat) -> CGPath {
-    let path = CGMutablePath()
-    let direction = CGPoint(x: cos(angle), y: sin(angle))
-    let perpendicular = CGPoint(x: -direction.y, y: direction.x)
-
-    /// A point `along` the leaflet's axis and `across` it, from the centre.
-    func point(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
-        CGPoint(
-            x: centre.x + direction.x * length * along + perpendicular.x * halfWidth * across,
-            y: centre.y + direction.y * length * along + perpendicular.y * halfWidth * across
-        )
-    }
-
-    let base = point(0, 0)
-    let tipLeft = point(0.97, 0.38)
-    let notch = point(0.76, 0)
-    let tipRight = point(0.97, -0.38)
-
-    path.move(to: base)
-    // Out along one side and round the shoulder.
-    path.addCurve(to: tipLeft, control1: point(0.14, 0.62), control2: point(0.82, 1.00))
-    // The notch at the tip, which is what makes it read as clover.
-    path.addCurve(to: notch, control1: point(1.02, 0.16), control2: point(0.90, 0.09))
-    path.addCurve(to: tipRight, control1: point(0.90, -0.09), control2: point(1.02, -0.16))
-    // Back down the other side.
-    path.addCurve(to: base, control1: point(0.82, -1.00), control2: point(0.14, -0.62))
-    path.closeSubpath()
-    return path
-}
-
+/// Three bold circles is about the most legible silhouette there is at icon
+/// size, which is exactly why a deck of cards has used it since the fifteenth
+/// century. It survives being shrunk far better than anything with points.
 func cloverPath(in rect: CGRect) -> CGPath {
     let path = CGMutablePath()
-    let centre = CGPoint(x: rect.midX, y: rect.midY + rect.height * 0.055)
-    let length = min(rect.width, rect.height) * 0.455
-    let halfWidth = length * 0.60
+    let square = min(rect.width, rect.height)
+    let centre = CGPoint(x: rect.midX, y: rect.midY + square * 0.085)
 
-    // Leaflets on the diagonals, so the clover fills a square icon evenly and
-    // leaves a clean gap at the bottom for the stem.
-    for angle in stride(from: CGFloat.pi / 4, to: CGFloat.pi * 2, by: CGFloat.pi / 2) {
-        path.addPath(leafletPath(centre: centre, angle: angle,
-                                 length: length, halfWidth: halfWidth))
+    let lobeRadius = square * 0.213
+    // Slightly less than two radii apart, so neighbouring lobes merge into one
+    // silhouette instead of reading as three separate dots.
+    let lobeDistance = lobeRadius * 1.19
+
+    // Top, lower left, lower right.
+    for angle in [CGFloat.pi / 2, CGFloat.pi * 7 / 6, CGFloat.pi * 11 / 6] {
+        let lobe = CGPoint(
+            x: centre.x + cos(angle) * lobeDistance,
+            y: centre.y + sin(angle) * lobeDistance
+        )
+        path.addEllipse(in: CGRect(
+            x: lobe.x - lobeRadius, y: lobe.y - lobeRadius,
+            width: lobeRadius * 2, height: lobeRadius * 2
+        ))
     }
 
-    // Stem: a slight curve, tapering, short enough not to dangle.
-    let stemWidth = length * 0.115
-    let stemFoot = CGPoint(x: centre.x - length * 0.10, y: rect.minY + rect.height * 0.015)
-    path.move(to: CGPoint(x: centre.x + stemWidth, y: centre.y))
+    // Stem: narrow where it leaves the lobes, flaring to a wide foot, with the
+    // concave sides that make a club a club rather than a lollipop.
+    let neckHalf = lobeRadius * 0.17
+    let footHalf = lobeRadius * 0.74
+    let top = centre.y + lobeRadius * 0.10
+    let foot = rect.minY + square * 0.055
+
+    path.move(to: CGPoint(x: centre.x + neckHalf, y: top))
     path.addCurve(
-        to: CGPoint(x: stemFoot.x + stemWidth * 0.62, y: stemFoot.y),
-        control1: CGPoint(x: centre.x + stemWidth, y: centre.y - length * 0.55),
-        control2: CGPoint(x: stemFoot.x + stemWidth * 1.5, y: stemFoot.y + length * 0.30)
+        to: CGPoint(x: centre.x + footHalf, y: foot),
+        control1: CGPoint(x: centre.x + neckHalf * 1.1, y: top - (top - foot) * 0.45),
+        control2: CGPoint(x: centre.x + footHalf * 0.42, y: foot + (top - foot) * 0.10)
     )
-    path.addLine(to: CGPoint(x: stemFoot.x - stemWidth * 0.30, y: stemFoot.y))
+    path.addQuadCurve(
+        to: CGPoint(x: centre.x - footHalf, y: foot),
+        control: CGPoint(x: centre.x, y: foot + (top - foot) * 0.16)
+    )
     path.addCurve(
-        to: CGPoint(x: centre.x - stemWidth, y: centre.y),
-        control1: CGPoint(x: stemFoot.x + stemWidth * 0.5, y: stemFoot.y + length * 0.34),
-        control2: CGPoint(x: centre.x - stemWidth, y: centre.y - length * 0.55)
+        to: CGPoint(x: centre.x - neckHalf, y: top),
+        control1: CGPoint(x: centre.x - footHalf * 0.42, y: foot + (top - foot) * 0.10),
+        control2: CGPoint(x: centre.x - neckHalf * 1.1, y: top - (top - foot) * 0.45)
     )
     path.closeSubpath()
 
