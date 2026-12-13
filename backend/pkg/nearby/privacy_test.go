@@ -24,7 +24,11 @@ var forbidden = []string{
 	"score", "history", "years_licensed",
 	"at_fault", "insurance", "claims",
 	"\"name\"", "plate", "licence_number", "license_number",
-	"email", "phone", "address", "vehicle",
+	"email", "phone", "address",
+	// "vehicle" is deliberately absent: the opt-in colour-and-body descriptor
+	// belongs to one drive and dies with it, which is a different thing from
+	// a vehicle attached to a person. TestVehicleIsColourAndBodyOnly pins
+	// what it may contain.
 }
 
 func sampleResponse(t *testing.T) NearbyDriverResponse {
@@ -38,7 +42,10 @@ func sampleResponse(t *testing.T) NearbyDriverResponse {
 		t.Fatalf("precondition: score = %d, want 100", driver.Score().Value)
 	}
 	return NewNearbyDriverResponse(
-		driver.AsNearby(domain.MountHope, domain.LaneRight, 34),
+		driver.AsNearby(
+			domain.DriveSession{ID: "11111111-1111-1111-1111-111111111111"},
+			domain.MountHope, domain.LaneRight, 34,
+		),
 	)
 }
 
@@ -78,6 +85,7 @@ func TestNearbyDriverResponseKeysArePinned(t *testing.T) {
 	// product decision and should be argued for, not slipped in.
 	want := map[string]bool{
 		"id":                       true,
+		"describes":                true,
 		"band":                     true,
 		"band_display_name":        true,
 		"band_guidance":            true,
@@ -125,8 +133,10 @@ func TestTwoDriversInTheSameBandAreIndistinguishable(t *testing.T) {
 		t.Fatal("test needs both drivers in the same band to be meaningful")
 	}
 
-	responseA := NewNearbyDriverResponse(driverA.AsNearby(domain.MountHope, domain.LaneLeft, 10))
-	responseB := NewNearbyDriverResponse(driverB.AsNearby(domain.MountHope, domain.LaneLeft, 10))
+	responseA := NewNearbyDriverResponse(driverA.AsNearby(
+		domain.DriveSession{ID: "session-a"}, domain.MountHope, domain.LaneLeft, 10))
+	responseB := NewNearbyDriverResponse(driverB.AsNearby(
+		domain.DriveSession{ID: "session-b"}, domain.MountHope, domain.LaneLeft, 10))
 
 	// Blank the one field that legitimately differs.
 	responseA.ID, responseB.ID = "", ""
@@ -157,5 +167,63 @@ func TestStoreHasNoMethodReturningAFullDriver(t *testing.T) {
 					"This package must only ever produce NearbyDriver.", method.Name)
 			}
 		}
+	}
+}
+
+// The opt-in descriptor is colour and body and nothing else on the wire.
+func TestVehicleIsColourAndBodyOnly(t *testing.T) {
+	history, err := domain.NewDrivingHistory(4, domain.LicenceG2, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vehicle, err := domain.NewVehicle(domain.ColourSilver, domain.BodySedan)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	driver := domain.Driver{ID: "driver-1", History: history}
+	response := NewNearbyDriverResponse(driver.AsNearby(
+		domain.DriveSession{ID: "session-1", Vehicle: &vehicle},
+		domain.MountHope, domain.LaneRight, 34,
+	))
+
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var decoded struct {
+		Vehicle   map[string]any `json:"vehicle"`
+		Describes string         `json:"describes"`
+	}
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]bool{"colour": true, "body": true}
+	for key := range decoded.Vehicle {
+		if !want[key] {
+			t.Errorf("vehicle gained key %q; colour and body are the agreed surface", key)
+		}
+	}
+	for key := range want {
+		if _, ok := decoded.Vehicle[key]; !ok {
+			t.Errorf("vehicle lost the key %q", key)
+		}
+	}
+
+	if decoded.Describes != "the silver sedan" {
+		t.Errorf("describes = %q, want \"the silver sedan\"", decoded.Describes)
+	}
+
+	// A driver who shared nothing is still referable.
+	bare := NewNearbyDriverResponse(driver.AsNearby(
+		domain.DriveSession{ID: "session-2"}, domain.MountHope, domain.LaneLeft, -10,
+	))
+	if bare.Vehicle != nil {
+		t.Error("a driver who shared no descriptor got one anyway")
+	}
+	if bare.Describes != "the driver on your left" {
+		t.Errorf("describes = %q, want a positional fallback", bare.Describes)
 	}
 }

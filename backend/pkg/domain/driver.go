@@ -33,15 +33,22 @@ func (d Driver) Updating(history DrivingHistory) Driver {
 // This is the narrowing that makes the privacy promise true. It is the only
 // supported way to turn a Driver into a NearbyDriver, so the band is always
 // derived from the real history and the score is always left behind.
+//
+// It takes the session deliberately: the identity on the result comes from
+// the pseudonym, never from d.ID. Passing the session rather than reading the
+// driver's own id is what makes "the permanent id cannot reach the wire" a
+// property of the signature instead of a thing to remember.
 func (d Driver) AsNearby(
+	session DriveSession,
 	coordinate Coordinate,
 	lane LanePosition,
 	relativeDistanceMetres float64,
 ) NearbyDriver {
 	return NearbyDriver{
-		ID:                     d.ID,
+		SessionID:              session.ID,
 		Band:                   d.Band(),
 		LicenceClass:           d.History.LicenceClass,
+		Vehicle:                session.Vehicle,
 		Coordinate:             coordinate,
 		Lane:                   lane,
 		RelativeDistanceMetres: relativeDistanceMetres,

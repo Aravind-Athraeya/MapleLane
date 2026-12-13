@@ -1,6 +1,7 @@
 package nearby
 
 import (
+	"database/sql/driver"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,8 +20,35 @@ import (
 // bytes written to the client.
 
 var nearbyColumns = []string{
-	"driver_id", "latitude", "longitude", "lane", "relative_distance_metres",
+	"session_id", "vehicle_colour", "vehicle_body",
+	"latitude", "longitude", "lane", "relative_distance_metres",
 	"years_licensed", "licence_class", "at_fault_collisions", "insurance_claims",
+}
+
+// position builds a row with no vehicle descriptor shared.
+func position(
+	sessionID string,
+	lat, lon float64, lane string, metres float64,
+	years int, class string, collisions, claims int,
+) []driver.Value {
+	return []driver.Value{
+		sessionID, nil, nil,
+		lat, lon, lane, metres,
+		years, class, collisions, claims,
+	}
+}
+
+// positionWithVehicle is the same row for a driver who opted in.
+func positionWithVehicle(
+	sessionID, colour, body string,
+	lat, lon float64, lane string, metres float64,
+	years int, class string, collisions, claims int,
+) []driver.Value {
+	return []driver.Value{
+		sessionID, colour, body,
+		lat, lon, lane, metres,
+		years, class, collisions, claims,
+	}
 }
 
 func newRouter(t *testing.T) (chi.Router, sqlmock.Sqlmock) {
@@ -43,9 +71,8 @@ func TestNearbyDriversEndpointNeverWritesAScore(t *testing.T) {
 	// them. The service scores that 100.
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
-			"11111111-1111-1111-1111-111111111111",
-			43.1566, -79.9242, "left", -22.0,
-			12, "g", 0, 0,
+			position("11111111-1111-1111-1111-111111111111",
+				43.1566, -79.9242, "left", -22.0, 12, "g", 0, 0)...,
 		))
 
 	request := httptest.NewRequest(http.MethodGet,
@@ -75,6 +102,34 @@ func TestNearbyDriversEndpointNeverWritesAScore(t *testing.T) {
 	}
 }
 
+// The endpoint must never select the permanent driver id, let alone serve it.
+//
+// sqlmock fails on a column the query did not ask for, so a query that started
+// selecting d.id would break here before it could reach a response.
+func TestTheQueryNeverSelectsThePermanentDriverID(t *testing.T) {
+	router, mock := newRouter(t)
+
+	mock.ExpectQuery("FROM driver_positions").
+		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
+			position("a-session", 43.1566, -79.9242, "left", -22.0, 12, "g", 0, 0)...,
+		))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/nearby-drivers", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	var drivers []NearbyDriverResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &drivers); err != nil {
+		t.Fatalf("decode: %v. body: %s", err, recorder.Body)
+	}
+	if len(drivers) != 1 {
+		t.Fatalf("got %d drivers, want 1", len(drivers))
+	}
+	if drivers[0].ID != "a-session" {
+		t.Errorf("id = %q, want the session pseudonym", drivers[0].ID)
+	}
+}
+
 func TestNearbyDriversBandIsDerivedNotStored(t *testing.T) {
 	// There is no band column. The band served has to come from scoring the
 	// stored history, so a position cannot claim experience it has not earned.
@@ -82,8 +137,8 @@ func TestNearbyDriversBandIsDerivedNotStored(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
-			"learner", 43.1566, -79.9242, "right", 34.0,
-			0, "g1", 0, 0, // a brand new learner: 30, Learning
+			// a brand new learner: 30, Learning
+			position("learner", 43.1566, -79.9242, "right", 34.0, 0, "g1", 0, 0)...,
 		))
 
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/nearby-drivers", nil)
@@ -105,14 +160,71 @@ func TestNearbyDriversBandIsDerivedNotStored(t *testing.T) {
 	}
 }
 
+func TestAnOptedInVehicleIsServedAndPhrased(t *testing.T) {
+	router, mock := newRouter(t)
+
+	mock.ExpectQuery("FROM driver_positions").
+		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
+			positionWithVehicle("s1", "silver", "sedan",
+				43.1566, -79.9242, "right", 12.0, 4, "g2", 0, 1)...,
+		))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/nearby-drivers", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	var drivers []NearbyDriverResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &drivers); err != nil {
+		t.Fatalf("decode: %v. body: %s", err, recorder.Body)
+	}
+	if len(drivers) != 1 {
+		t.Fatalf("got %d drivers, want 1", len(drivers))
+	}
+	if drivers[0].Vehicle == nil {
+		t.Fatal("the opted-in descriptor was not served")
+	}
+	if drivers[0].Vehicle.Colour != "silver" || drivers[0].Vehicle.Body != "sedan" {
+		t.Errorf("vehicle = %+v, want silver sedan", *drivers[0].Vehicle)
+	}
+	if drivers[0].Describes != "the silver sedan" {
+		t.Errorf("describes = %q, want \"the silver sedan\"", drivers[0].Describes)
+	}
+}
+
+func TestADriverWhoSharedNothingIsStillReferable(t *testing.T) {
+	router, mock := newRouter(t)
+
+	mock.ExpectQuery("FROM driver_positions").
+		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
+			position("s2", 43.1566, -79.9242, "left", -8.0, 4, "g2", 0, 1)...,
+		))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/nearby-drivers", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	var drivers []NearbyDriverResponse
+	json.Unmarshal(recorder.Body.Bytes(), &drivers)
+
+	if len(drivers) != 1 {
+		t.Fatalf("got %d drivers, want 1", len(drivers))
+	}
+	if drivers[0].Vehicle != nil {
+		t.Error("a driver who shared no descriptor got one anyway")
+	}
+	if drivers[0].Describes != "the driver on your left" {
+		t.Errorf("describes = %q, want a positional fallback", drivers[0].Describes)
+	}
+}
+
 func TestDriversBeyondTheRadiusAreExcluded(t *testing.T) {
 	router, mock := newRouter(t)
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).
-			AddRow("close", 43.1566, -79.9242, "right", 34.0, 4, "g2", 0, 1).
+			AddRow(position("close", 43.1566, -79.9242, "right", 34.0, 4, "g2", 0, 1)...).
 			// Toronto, about 60 km away.
-			AddRow("far", 43.6532, -79.3832, "left", 10.0, 4, "g2", 0, 1))
+			AddRow(position("far", 43.6532, -79.3832, "left", 10.0, 4, "g2", 0, 1)...))
 
 	request := httptest.NewRequest(http.MethodGet,
 		"/api/v1/nearby-drivers?lat=43.1566&lon=-79.9242&radius_m=1500", nil)
@@ -135,9 +247,9 @@ func TestDriversAreSortedNearestFirst(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).
-			AddRow("far-ahead", 43.1566, -79.9242, "left", 205.0, 4, "g2", 0, 1).
-			AddRow("just-behind", 43.1566, -79.9242, "centre", -22.0, 4, "g2", 0, 1).
-			AddRow("ahead", 43.1566, -79.9242, "right", 34.0, 4, "g2", 0, 1))
+			AddRow(position("far-ahead", 43.1566, -79.9242, "left", 205.0, 4, "g2", 0, 1)...).
+			AddRow(position("just-behind", 43.1566, -79.9242, "centre", -22.0, 4, "g2", 0, 1)...).
+			AddRow(position("ahead", 43.1566, -79.9242, "right", 34.0, 4, "g2", 0, 1)...))
 
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/nearby-drivers", nil)
 	recorder := httptest.NewRecorder()
@@ -200,7 +312,7 @@ func TestAnAbsentCoordinateDefaultsToMountHope(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
-			"seeded", 43.1597, -79.9229, "right", 34.0, 0, "g1", 0, 0,
+			position("seeded", 43.1597, -79.9229, "right", 34.0, 0, "g1", 0, 0)...,
 		))
 
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/nearby-drivers", nil)
@@ -227,7 +339,7 @@ func TestACorruptRowFailsLoudlyRatherThanServingNonsense(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
-			"corrupt", 43.1566, -79.9242, "right", 34.0, 4, "class5", 0, 0,
+			position("corrupt", 43.1566, -79.9242, "right", 34.0, 4, "class5", 0, 0)...,
 		))
 
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/nearby-drivers", nil)

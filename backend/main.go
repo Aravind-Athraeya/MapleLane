@@ -26,10 +26,11 @@ import (
 	"maplelane/pkg/hotspots"
 	"maplelane/pkg/httpx"
 	"maplelane/pkg/nearby"
+	"maplelane/pkg/sessions"
 )
 
 // @title           Maple Lane API
-// @version         0.3.0
+// @version         0.4.0
 // @description     Collision history and a digital learner plate for Ontario roads.
 // @description
 // @description     **Every collision figure this service returns is an invented placeholder.** The intersections are real Hamilton locations and the hourly distribution matches the real weekday afternoon peak, but the counts are not official records. Responses carry `is_placeholder: true` while that is the case, and any screen showing one must say so.
@@ -51,6 +52,9 @@ import (
 
 // @tag.name         Drivers
 // @tag.description  Your own profile, and the scoring model behind it. The one place a score and a history sit together.
+
+// @tag.name         Drive Sessions
+// @tag.description  One drive: the pseudonym other drivers see, and the position broadcast while moving. Your permanent driver id never appears in a response.
 
 // @tag.name         Nearby Drivers
 // @tag.description  Everyone else. Bands and licence classes only — no scores, by construction.
@@ -83,6 +87,7 @@ func main() {
 	router.Route("/api/v1", func(r chi.Router) {
 		drivers.RegisterRoutes(r, database)
 		nearby.RegisterRoutes(r, database)
+		sessions.RegisterRoutes(r, database)
 		hotspots.RegisterRoutes(r, database)
 		drive.RegisterRoutes(r, database)
 		r.Get("/healthz", healthz(database))

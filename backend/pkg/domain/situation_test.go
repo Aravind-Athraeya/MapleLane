@@ -8,7 +8,7 @@ import "testing"
 
 func driverAt(band ExperienceBand, class LicenceClass, lane LanePosition, metres float64) NearbyDriver {
 	return NearbyDriver{
-		ID:                     string(band) + "-" + string(lane),
+		SessionID:              string(band) + "-" + string(lane),
 		Band:                   band,
 		LicenceClass:           class,
 		Coordinate:             MountHope,

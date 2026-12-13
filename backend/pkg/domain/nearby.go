@@ -53,14 +53,31 @@ const ImmediateThresholdMetres = 60.0
 // boundary, which is stronger: a malicious or modified client cannot ask for
 // what the handler does not serialise.
 //
-// If a future change adds a Score field to this struct, that change is the bug.
+// As of v0.4.0 the ID is a per-drive pseudonym rather than the driver's
+// permanent UUID. A stable opaque identifier was itself a tracking vector:
+// a follower never needed to know who you were, only that today's car was
+// yesterday's car. Encrypting the old id would not have helped, because
+// deterministic ciphertext is just as stable as its input.
+//
+// If a future change adds a Score field — or puts DriverID back — that change
+// is the bug.
 type NearbyDriver struct {
-	ID                     string
-	Band                   ExperienceBand
-	LicenceClass           LicenceClass
+	// SessionID is the pseudonym: stable within one drive, unlinkable across
+	// drives. This is what goes on the wire as "id".
+	SessionID    string
+	Band         ExperienceBand
+	LicenceClass LicenceClass
+	// Vehicle is the opt-in descriptor for this drive, or nil.
+	Vehicle                *Vehicle
 	Coordinate             Coordinate
 	Lane                   LanePosition
 	RelativeDistanceMetres float64 // Metres ahead of you. Negative means behind.
+}
+
+// Describe is how this driver is referred to out loud: "the silver sedan", or
+// "the driver on your left" when they shared no descriptor.
+func (d NearbyDriver) Describe() string {
+	return DescribeOrPosition(d.Vehicle, d.Lane, d.IsAhead())
 }
 
 func (d NearbyDriver) IsAhead() bool { return d.RelativeDistanceMetres > 0 }

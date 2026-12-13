@@ -20,4 +20,7 @@ var (
 	// and its detail stays in the log rather than going out on the wire.
 	ErrCorruptRow      = errors.New("stored row does not describe a real driver")
 	ErrHotspotNotFound = errors.New("hotspot not found")
+	ErrInvalidVehicle  = errors.New("invalid vehicle descriptor")
+	ErrSessionNotFound = errors.New("drive session not found")
+	ErrSessionExpired  = errors.New("drive session has ended")
 )

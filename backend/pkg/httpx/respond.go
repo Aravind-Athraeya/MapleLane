@@ -30,6 +30,7 @@ const (
 	CodeNotFound         = "not_found"
 	CodeBadRequest       = "bad_request"
 	CodeInternal         = "internal_error"
+	CodeSessionExpired   = "session_expired"
 )
 
 // JSON writes a value as JSON with the given status.
@@ -64,13 +65,21 @@ func DomainError(w http.ResponseWriter, err error) {
 		Error(w, http.StatusInternalServerError, CodeInternal,
 			"Something went wrong on our end.")
 
-	case errors.Is(err, domain.ErrDriverNotFound), errors.Is(err, domain.ErrHotspotNotFound):
+	case errors.Is(err, domain.ErrDriverNotFound),
+		errors.Is(err, domain.ErrHotspotNotFound),
+		errors.Is(err, domain.ErrSessionNotFound):
 		Error(w, http.StatusNotFound, CodeNotFound, err.Error())
+
+	// 410, not 404: the id was real, the drive is over. A client that gets
+	// this should start a new session rather than conclude it sent nonsense.
+	case errors.Is(err, domain.ErrSessionExpired):
+		Error(w, http.StatusGone, CodeSessionExpired, err.Error())
 
 	case errors.Is(err, domain.ErrYearsOutOfRange),
 		errors.Is(err, domain.ErrNegativeCount),
 		errors.Is(err, domain.ErrHistoryContradictsLicence),
-		errors.Is(err, domain.ErrInvalidLicenceClass):
+		errors.Is(err, domain.ErrInvalidLicenceClass),
+		errors.Is(err, domain.ErrInvalidVehicle):
 		// 422, not 400: the JSON parsed fine, it just does not describe a
 		// real driver.
 		Error(w, http.StatusUnprocessableEntity, CodeValidationFailed, err.Error())

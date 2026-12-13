@@ -34,15 +34,27 @@ type CoordinateResponse struct {
 // If a future change adds a score field to this struct, that change is the
 // bug. TestNearbyDriverResponseCarriesNoScore will fail, and it is right.
 type NearbyDriverResponse struct {
-	ID           string             `json:"id"`
-	Band         string             `json:"band" example:"learning" enums:"learning,building,established,seasoned"`
-	BandDisplay  string             `json:"band_display_name" example:"Learning"`
-	BandGuidance string             `json:"band_guidance" example:"Give extra space. Expect hesitation at merges and lights."`
-	LicenceClass string             `json:"licence_class" example:"g1" enums:"g1,g2,g"`
-	LicenceDisplay string           `json:"licence_display_name" example:"G1"`
-	Coordinate   CoordinateResponse `json:"coordinate"`
-	Lane         string             `json:"lane" example:"right" enums:"left,centre,right"`
-	LaneDisplay  string             `json:"lane_display_name" example:"Right"`
+	// ID is a per-drive pseudonym, not a durable identity. It is stable for
+	// the length of one drive so a car can be addressed at a junction, and is
+	// retired when that drive ends so the same car cannot be recognised
+	// tomorrow. Storing it to recognise someone later will not work, which is
+	// the point.
+	ID             string             `json:"id"`
+	Band           string             `json:"band" example:"learning" enums:"learning,building,established,seasoned"`
+	BandDisplay    string             `json:"band_display_name" example:"Learning"`
+	BandGuidance   string             `json:"band_guidance" example:"Give extra space. Expect hesitation at merges and lights."`
+	LicenceClass   string             `json:"licence_class" example:"g1" enums:"g1,g2,g"`
+	LicenceDisplay string             `json:"licence_display_name" example:"G1"`
+	Coordinate     CoordinateResponse `json:"coordinate"`
+	Lane           string             `json:"lane" example:"right" enums:"left,centre,right"`
+	LaneDisplay    string             `json:"lane_display_name" example:"Right"`
+	// Vehicle is the opt-in descriptor for this drive, absent when the driver
+	// shared none.
+	Vehicle *VehicleResponse `json:"vehicle,omitempty"`
+	// Describes is how to refer to this driver out loud: "the silver sedan",
+	// or "the driver on your left" when they shared no descriptor. Phrased
+	// here so all three clients say the same thing.
+	Describes string `json:"describes" example:"the silver sedan"`
 	// RelativeDistanceMetres is metres ahead of you. Negative means behind.
 	RelativeDistanceMetres float64 `json:"relative_distance_metres" example:"34"`
 	// IsImmediate is true when this driver is close enough to matter for a
@@ -51,10 +63,26 @@ type NearbyDriverResponse struct {
 	IsAhead     bool `json:"is_ahead" example:"true"`
 } // @name NearbyDriverResponse
 
+// VehicleResponse is the opt-in "silver sedan" descriptor.
+type VehicleResponse struct {
+	Colour string `json:"colour" example:"silver" enums:"silver,white,black,grey,blue,red"`
+	Body   string `json:"body" example:"sedan" enums:"sedan,hatchback,suv,pickup,van"`
+} // @name VehicleResponse
+
 // NewNearbyDriverResponse projects the domain value onto the wire.
 func NewNearbyDriverResponse(d domain.NearbyDriver) NearbyDriverResponse {
+	var vehicle *VehicleResponse
+	if d.Vehicle != nil {
+		vehicle = &VehicleResponse{
+			Colour: string(d.Vehicle.Colour),
+			Body:   string(d.Vehicle.Body),
+		}
+	}
+
 	return NearbyDriverResponse{
-		ID:             d.ID,
+		ID:             d.SessionID,
+		Vehicle:        vehicle,
+		Describes:      d.Describe(),
 		Band:           string(d.Band),
 		BandDisplay:    d.Band.DisplayName(),
 		BandGuidance:   d.Band.Guidance(),
@@ -75,13 +103,13 @@ func NewNearbyDriverResponse(d domain.NearbyDriver) NearbyDriverResponse {
 // ListNearbyDrivers returns the drivers broadcasting around a point.
 //
 // @Summary      List nearby drivers
-// @Description  Returns the other Maple Lane drivers currently broadcasting within radius_m, nearest first. Each carries an experience band and a licence class and **no score** — another driver's exact number is never serialised, so no client, modified or otherwise, can display it. Stale broadcasts are excluded: a position that has expired is not a position.
+// @Description  Returns the other Maple Lane drivers currently broadcasting within radius_m, nearest first. Each carries an experience band and a licence class and **no score** — another driver's exact number is never serialised, so no client, modified or otherwise, can display it. The `id` is a per-drive pseudonym, not a durable identity: it is retired when that drive ends, so logging it does not let you recognise the same driver tomorrow. Stale broadcasts are excluded: a position that has expired is not a position.
 // @Tags         Nearby Drivers
 // @Produce      json
 // @Param        lat        query     number  false  "Your latitude"   default(43.1566)
 // @Param        lon        query     number  false  "Your longitude"  default(-79.9242)
 // @Param        radius_m   query     number  false  "Search radius in metres"  default(1500)
-// @Param        exclude_id query     string  false  "Your own driver ID, so you are not shown to yourself"  format(uuid)
+// @Param        exclude_session_id query string false "Your own drive session ID, so you are not shown to yourself"  format(uuid)
 // @Success      200        {array}   NearbyDriverResponse
 // @Failure      400        {object}  ErrorResponse  "Bad coordinate or radius"
 // @Failure      500        {object}  ErrorResponse
@@ -97,7 +125,7 @@ func ListNearbyDrivers(w http.ResponseWriter, r *http.Request, store *Store) {
 	}
 
 	drivers, err := store.Drivers(
-		r.Context(), coordinate, radius, r.URL.Query().Get("exclude_id"),
+		r.Context(), coordinate, radius, r.URL.Query().Get("exclude_session_id"),
 	)
 	if err != nil {
 		httpx.DomainError(w, err)

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"database/sql/driver"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/go-chi/chi"
 	"github.com/lib/pq"
@@ -20,7 +22,8 @@ import (
 
 var (
 	nearbyColumns = []string{
-		"driver_id", "latitude", "longitude", "lane", "relative_distance_metres",
+		"session_id", "vehicle_colour", "vehicle_body",
+		"latitude", "longitude", "lane", "relative_distance_metres",
 		"years_licensed", "licence_class", "at_fault_collisions", "insurance_claims",
 	}
 	hotspotColumns = []string{
@@ -33,6 +36,19 @@ var (
 		3, 2, 3, 4, 6, 5, 3, 2, 1, 1, 1, 0,
 	})
 )
+
+// position builds a nearby-driver row with no vehicle descriptor shared.
+func position(
+	sessionID string,
+	lat, lon float64, lane string, metres float64,
+	years int, class string, collisions, claims int,
+) []driver.Value {
+	return []driver.Value{
+		sessionID, nil, nil,
+		lat, lon, lane, metres,
+		years, class, collisions, claims,
+	}
+}
 
 func newRouter(t *testing.T) (chi.Router, sqlmock.Sqlmock) {
 	t.Helper()
@@ -69,7 +85,7 @@ func TestALearnerNearbyRaisesCaution(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
-			"learner", 43.1566, -79.9242, "right", 34.0, 0, "g1", 0, 0,
+			position("learner", 43.1566, -79.9242, "right", 34.0, 0, "g1", 0, 0)...,
 		))
 	mock.ExpectQuery("FROM collision_hotspots").
 		WillReturnRows(sqlmock.NewRows(hotspotColumns))
@@ -95,7 +111,7 @@ func TestACloseHighSeverityHotspotOutranksALearner(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
-			"learner", 43.1566, -79.9242, "right", 10.0, 0, "g1", 0, 0,
+			position("learner", 43.1566, -79.9242, "right", 10.0, 0, "g1", 0, 0)...,
 		))
 	// About 400m from Mount Hope, and 48 collisions over 3 years is high.
 	mock.ExpectQuery("FROM collision_hotspots").
@@ -122,7 +138,7 @@ func TestADistantHotspotDoesNotOutrankALearner(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
-			"learner", 43.1566, -79.9242, "right", 10.0, 0, "g1", 0, 0,
+			position("learner", 43.1566, -79.9242, "right", 10.0, 0, "g1", 0, 0)...,
 		))
 	// About 1km north of Mount Hope: high severity, inside the endpoint's fixed
 	// 1500m search radius, but beyond the 600m warning radius. The drive
@@ -151,7 +167,7 @@ func TestAClearRoadSaysSo(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).AddRow(
-			"seasoned", 43.1566, -79.9242, "left", 20.0, 12, "g", 0, 0,
+			position("seasoned", 43.1566, -79.9242, "left", 20.0, 12, "g", 0, 0)...,
 		))
 	mock.ExpectQuery("FROM collision_hotspots").
 		WillReturnRows(sqlmock.NewRows(hotspotColumns))
@@ -171,9 +187,9 @@ func TestLanesArriveGroupedAndSorted(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).
-			AddRow("near-right", 43.1566, -79.9242, "right", 34.0, 4, "g2", 0, 1).
-			AddRow("far-right", 43.1566, -79.9242, "right", 118.0, 4, "g2", 0, 1).
-			AddRow("left", 43.1566, -79.9242, "left", -22.0, 12, "g", 0, 0))
+			AddRow(position("near-right", 43.1566, -79.9242, "right", 34.0, 4, "g2", 0, 1)...).
+			AddRow(position("far-right", 43.1566, -79.9242, "right", 118.0, 4, "g2", 0, 1)...).
+			AddRow(position("left", 43.1566, -79.9242, "left", -22.0, 12, "g", 0, 0)...))
 	mock.ExpectQuery("FROM collision_hotspots").
 		WillReturnRows(sqlmock.NewRows(hotspotColumns))
 
@@ -206,9 +222,9 @@ func TestNoScoreAppearsAnywhereInADriveResponse(t *testing.T) {
 
 	mock.ExpectQuery("FROM driver_positions").
 		WillReturnRows(sqlmock.NewRows(nearbyColumns).
-			AddRow("learner", 43.1566, -79.9242, "right", 34.0, 0, "g1", 0, 0).
+			AddRow(position("learner", 43.1566, -79.9242, "right", 34.0, 0, "g1", 0, 0)...).
 			// A perfect 100.
-			AddRow("perfect", 43.1566, -79.9242, "left", -22.0, 12, "g", 0, 0))
+			AddRow(position("perfect", 43.1566, -79.9242, "left", -22.0, 12, "g", 0, 0)...))
 	mock.ExpectQuery("FROM collision_hotspots").
 		WillReturnRows(sqlmock.NewRows(hotspotColumns))
 

@@ -10,11 +10,196 @@
         "license": {
             "name": "MIT"
         },
-        "version": "0.3.0"
+        "version": "0.4.0"
     },
     "host": "localhost:8080",
     "basePath": "/api/v1",
     "paths": {
+        "/drive-sessions": {
+            "post": {
+                "description": "Mints the pseudonym other drivers will see for this drive, optionally with a \"silver sedan\" descriptor. The id is stable for the drive so a car can be addressed at a junction, and is retired when the drive ends so the same car cannot be recognised tomorrow. Your permanent driver id is never part of any response.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Drive Sessions"
+                ],
+                "summary": "Start a drive",
+                "parameters": [
+                    {
+                        "description": "Drive session",
+                        "name": "session",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/StartSessionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/SessionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed JSON",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unknown colour or body type",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/drive-sessions/{id}": {
+            "get": {
+                "description": "Returns a session the caller already holds the id for, so a client can confirm it is still live after a restart rather than silently broadcasting into an expired one.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Drive Sessions"
+                ],
+                "summary": "Get a drive session",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Drive session ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SessionResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such drive session",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "The drive session has ended",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Retires the pseudonym and deletes the broadcast position in the same statement. Ending a drive that has already ended is not an error, so a client retrying a failed call is not told it did something wrong.",
+                "tags": [
+                    "Drive Sessions"
+                ],
+                "summary": "End a drive",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Drive session ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Ended"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/drive-sessions/{id}/position": {
+            "put": {
+                "description": "Records where this drive session currently is. There is one row per session and it is overwritten, so the service holds a present position and never a trail — \"only while moving\" as a storage shape rather than a promise. A position goes stale after position_ttl_seconds and stops being served.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Drive Sessions"
+                ],
+                "summary": "Broadcast your position",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Drive session ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Current position",
+                        "name": "position",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/BroadcastRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Recorded"
+                    },
+                    "400": {
+                        "description": "Malformed JSON or bad coordinate",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such drive session",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "The drive session has ended",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/drive-situation": {
             "get": {
                 "description": "Returns the drivers around you grouped into lanes, the nearest collision hotspot, and the single advisory that wins. The priority rule is applied here: a high-severity hotspot within 600m outranks a nearby learner, and band matters more than which car is closest. Nearby drivers carry bands only — no scores cross the wire.",
@@ -377,7 +562,7 @@
         },
         "/nearby-drivers": {
             "get": {
-                "description": "Returns the other Maple Lane drivers currently broadcasting within radius_m, nearest first. Each carries an experience band and a licence class and **no score** — another driver's exact number is never serialised, so no client, modified or otherwise, can display it. Stale broadcasts are excluded: a position that has expired is not a position.",
+                "description": "Returns the other Maple Lane drivers currently broadcasting within radius_m, nearest first. Each carries an experience band and a licence class and **no score** — another driver's exact number is never serialised, so no client, modified or otherwise, can display it. The `id` is a per-drive pseudonym, not a durable identity: it is retired when that drive ends, so logging it does not let you recognise the same driver tomorrow. Stale broadcasts are excluded: a position that has expired is not a position.",
                 "produces": [
                     "application/json"
                 ],
@@ -410,8 +595,8 @@
                     {
                         "type": "string",
                         "format": "uuid",
-                        "description": "Your own driver ID, so you are not shown to yourself",
-                        "name": "exclude_id",
+                        "description": "Your own drive session ID, so you are not shown to yourself",
+                        "name": "exclude_session_id",
                         "in": "query"
                     }
                 ],
@@ -575,6 +760,34 @@
                 "upper": {
                     "type": "integer",
                     "example": 64
+                }
+            }
+        },
+        "BroadcastRequest": {
+            "type": "object",
+            "properties": {
+                "lane": {
+                    "description": "Lane relative to your own. Defaults to centre.",
+                    "type": "string",
+                    "enum": [
+                        "left",
+                        "centre",
+                        "right"
+                    ],
+                    "example": "centre"
+                },
+                "latitude": {
+                    "type": "number",
+                    "example": 43.1566
+                },
+                "longitude": {
+                    "type": "number",
+                    "example": -79.9242
+                },
+                "relative_distance_metres": {
+                    "description": "RelativeDistanceMetres is your position in traffic relative to the\nobserver. Negative means behind.",
+                    "type": "number",
+                    "example": 0
                 }
             }
         },
@@ -903,7 +1116,13 @@
                 "coordinate": {
                     "$ref": "#/definitions/NearbyCoordinateResponse"
                 },
+                "describes": {
+                    "description": "Describes is how to refer to this driver out loud: \"the silver sedan\",\nor \"the driver on your left\" when they shared no descriptor. Phrased\nhere so all three clients say the same thing.",
+                    "type": "string",
+                    "example": "the silver sedan"
+                },
                 "id": {
+                    "description": "ID is a per-drive pseudonym, not a durable identity. It is stable for\nthe length of one drive so a car can be addressed at a junction, and is\nretired when that drive ends so the same car cannot be recognised\ntomorrow. Storing it to recognise someone later will not work, which is\nthe point.",
                     "type": "string"
                 },
                 "is_ahead": {
@@ -945,6 +1164,14 @@
                     "description": "RelativeDistanceMetres is metres ahead of you. Negative means behind.",
                     "type": "number",
                     "example": 34
+                },
+                "vehicle": {
+                    "description": "Vehicle is the opt-in descriptor for this drive, absent when the driver\nshared none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/VehicleResponse"
+                        }
+                    ]
                 }
             }
         },
@@ -1043,12 +1270,116 @@
                     "example": 10
                 }
             }
+        },
+        "SessionResponse": {
+            "type": "object",
+            "properties": {
+                "describes": {
+                    "description": "Describes is how other drivers will refer to you this drive.",
+                    "type": "string",
+                    "example": "the silver sedan"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "3f2a7b10-1c4d-4e9a-8b2f-6d5e4c3b2a19"
+                },
+                "position_ttl_seconds": {
+                    "description": "PositionTTLSeconds is how long a broadcast stays current, so a client\nknows how often to send one without hardcoding an interval.",
+                    "type": "integer",
+                    "example": 120
+                },
+                "started_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "StartSessionRequest": {
+            "type": "object",
+            "properties": {
+                "driver_id": {
+                    "description": "DriverID is your own profile id. It is used to look up the history the\nband is derived from and is never echoed back or shown to anyone.",
+                    "type": "string",
+                    "format": "uuid",
+                    "example": "7c3f1a2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b"
+                },
+                "vehicle": {
+                    "description": "Vehicle is optional. Omit it to appear as \"the driver on your left\".",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/VehicleRequest"
+                        }
+                    ]
+                }
+            }
+        },
+        "VehicleRequest": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string",
+                    "enum": [
+                        "sedan",
+                        "hatchback",
+                        "suv",
+                        "pickup",
+                        "van"
+                    ],
+                    "example": "sedan"
+                },
+                "colour": {
+                    "type": "string",
+                    "enum": [
+                        "silver",
+                        "white",
+                        "black",
+                        "grey",
+                        "blue",
+                        "red"
+                    ],
+                    "example": "silver"
+                }
+            }
+        },
+        "VehicleResponse": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string",
+                    "enum": [
+                        "sedan",
+                        "hatchback",
+                        "suv",
+                        "pickup",
+                        "van"
+                    ],
+                    "example": "sedan"
+                },
+                "colour": {
+                    "type": "string",
+                    "enum": [
+                        "silver",
+                        "white",
+                        "black",
+                        "grey",
+                        "blue",
+                        "red"
+                    ],
+                    "example": "silver"
+                }
+            }
         }
     },
     "tags": [
         {
             "description": "Your own profile, and the scoring model behind it. The one place a score and a history sit together.",
             "name": "Drivers"
+        },
+        {
+            "description": "One drive: the pseudonym other drivers see, and the position broadcast while moving. Your permanent driver id never appears in a response.",
+            "name": "Drive Sessions"
         },
         {
             "description": "Everyone else. Bands and licence classes only — no scores, by construction.",

@@ -51,6 +51,29 @@ definitions:
         example: 64
         type: integer
     type: object
+  BroadcastRequest:
+    properties:
+      lane:
+        description: Lane relative to your own. Defaults to centre.
+        enum:
+        - left
+        - centre
+        - right
+        example: centre
+        type: string
+      latitude:
+        example: 43.1566
+        type: number
+      longitude:
+        example: -79.9242
+        type: number
+      relative_distance_metres:
+        description: |-
+          RelativeDistanceMetres is your position in traffic relative to the
+          observer. Negative means behind.
+        example: 0
+        type: number
+    type: object
   ContributionResponse:
     properties:
       fraction:
@@ -286,7 +309,20 @@ definitions:
         type: string
       coordinate:
         $ref: '#/definitions/NearbyCoordinateResponse'
+      describes:
+        description: |-
+          Describes is how to refer to this driver out loud: "the silver sedan",
+          or "the driver on your left" when they shared no descriptor. Phrased
+          here so all three clients say the same thing.
+        example: the silver sedan
+        type: string
       id:
+        description: |-
+          ID is a per-drive pseudonym, not a durable identity. It is stable for
+          the length of one drive so a car can be addressed at a junction, and is
+          retired when that drive ends so the same car cannot be recognised
+          tomorrow. Storing it to recognise someone later will not work, which is
+          the point.
         type: string
       is_ahead:
         example: true
@@ -322,6 +358,12 @@ definitions:
           behind.
         example: 34
         type: number
+      vehicle:
+        allOf:
+        - $ref: '#/definitions/VehicleResponse'
+        description: |-
+          Vehicle is the opt-in descriptor for this drive, absent when the driver
+          shared none.
     type: object
   PeakWindowResponse:
     properties:
@@ -391,6 +433,85 @@ definitions:
         example: 10
         type: integer
     type: object
+  SessionResponse:
+    properties:
+      describes:
+        description: Describes is how other drivers will refer to you this drive.
+        example: the silver sedan
+        type: string
+      expires_at:
+        type: string
+      id:
+        example: 3f2a7b10-1c4d-4e9a-8b2f-6d5e4c3b2a19
+        type: string
+      position_ttl_seconds:
+        description: |-
+          PositionTTLSeconds is how long a broadcast stays current, so a client
+          knows how often to send one without hardcoding an interval.
+        example: 120
+        type: integer
+      started_at:
+        type: string
+    type: object
+  StartSessionRequest:
+    properties:
+      driver_id:
+        description: |-
+          DriverID is your own profile id. It is used to look up the history the
+          band is derived from and is never echoed back or shown to anyone.
+        example: 7c3f1a2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b
+        format: uuid
+        type: string
+      vehicle:
+        allOf:
+        - $ref: '#/definitions/VehicleRequest'
+        description: Vehicle is optional. Omit it to appear as "the driver on your
+          left".
+    type: object
+  VehicleRequest:
+    properties:
+      body:
+        enum:
+        - sedan
+        - hatchback
+        - suv
+        - pickup
+        - van
+        example: sedan
+        type: string
+      colour:
+        enum:
+        - silver
+        - white
+        - black
+        - grey
+        - blue
+        - red
+        example: silver
+        type: string
+    type: object
+  VehicleResponse:
+    properties:
+      body:
+        enum:
+        - sedan
+        - hatchback
+        - suv
+        - pickup
+        - van
+        example: sedan
+        type: string
+      colour:
+        enum:
+        - silver
+        - white
+        - black
+        - grey
+        - blue
+        - red
+        example: silver
+        type: string
+    type: object
 host: localhost:8080
 info:
   contact:
@@ -410,8 +531,142 @@ info:
   license:
     name: MIT
   title: Maple Lane API
-  version: 0.3.0
+  version: 0.4.0
 paths:
+  /drive-sessions:
+    post:
+      consumes:
+      - application/json
+      description: Mints the pseudonym other drivers will see for this drive, optionally
+        with a "silver sedan" descriptor. The id is stable for the drive so a car
+        can be addressed at a junction, and is retired when the drive ends so the
+        same car cannot be recognised tomorrow. Your permanent driver id is never
+        part of any response.
+      parameters:
+      - description: Drive session
+        in: body
+        name: session
+        required: true
+        schema:
+          $ref: '#/definitions/StartSessionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/SessionResponse'
+        "400":
+          description: Malformed JSON
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "422":
+          description: Unknown colour or body type
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Start a drive
+      tags:
+      - Drive Sessions
+  /drive-sessions/{id}:
+    delete:
+      description: Retires the pseudonym and deletes the broadcast position in the
+        same statement. Ending a drive that has already ended is not an error, so
+        a client retrying a failed call is not told it did something wrong.
+      parameters:
+      - description: Drive session ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Ended
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: End a drive
+      tags:
+      - Drive Sessions
+    get:
+      description: Returns a session the caller already holds the id for, so a client
+        can confirm it is still live after a restart rather than silently broadcasting
+        into an expired one.
+      parameters:
+      - description: Drive session ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/SessionResponse'
+        "404":
+          description: No such drive session
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "410":
+          description: The drive session has ended
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Get a drive session
+      tags:
+      - Drive Sessions
+  /drive-sessions/{id}/position:
+    put:
+      consumes:
+      - application/json
+      description: Records where this drive session currently is. There is one row
+        per session and it is overwritten, so the service holds a present position
+        and never a trail — "only while moving" as a storage shape rather than a promise.
+        A position goes stale after position_ttl_seconds and stops being served.
+      parameters:
+      - description: Drive session ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Current position
+        in: body
+        name: position
+        required: true
+        schema:
+          $ref: '#/definitions/BroadcastRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Recorded
+        "400":
+          description: Malformed JSON or bad coordinate
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "404":
+          description: No such drive session
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "410":
+          description: The drive session has ended
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Broadcast your position
+      tags:
+      - Drive Sessions
   /drive-situation:
     get:
       description: 'Returns the drivers around you grouped into lanes, the nearest
@@ -675,8 +930,10 @@ paths:
       description: 'Returns the other Maple Lane drivers currently broadcasting within
         radius_m, nearest first. Each carries an experience band and a licence class
         and **no score** — another driver''s exact number is never serialised, so
-        no client, modified or otherwise, can display it. Stale broadcasts are excluded:
-        a position that has expired is not a position.'
+        no client, modified or otherwise, can display it. The `id` is a per-drive
+        pseudonym, not a durable identity: it is retired when that drive ends, so
+        logging it does not let you recognise the same driver tomorrow. Stale broadcasts
+        are excluded: a position that has expired is not a position.'
       parameters:
       - default: 43.1566
         description: Your latitude
@@ -693,10 +950,10 @@ paths:
         in: query
         name: radius_m
         type: number
-      - description: Your own driver ID, so you are not shown to yourself
+      - description: Your own drive session ID, so you are not shown to yourself
         format: uuid
         in: query
-        name: exclude_id
+        name: exclude_session_id
         type: string
       produces:
       - application/json
@@ -771,6 +1028,9 @@ tags:
 - description: Your own profile, and the scoring model behind it. The one place a
     score and a history sit together.
   name: Drivers
+- description: 'One drive: the pseudonym other drivers see, and the position broadcast
+    while moving. Your permanent driver id never appears in a response.'
+  name: Drive Sessions
 - description: Everyone else. Bands and licence classes only — no scores, by construction.
   name: Nearby Drivers
 - description: Places where collisions keep happening. Severity and the worst two-hour
