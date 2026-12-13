@@ -1,11 +1,12 @@
 #!/usr/bin/env swift
 
-// Draws the Maple Lane app icon: the clover from a deck of cards, cut from a
-// course of maple-amber bricks, on asphalt.
+// Draws the Maple Lane app icon: a maple leaf cut from a course of
+// maple-amber bricks, on asphalt.
 //
-// A club rather than a maple leaf because a maple's spikes vanish at
-// home-screen size; three bold circles do not. The brick and the amber are
-// what carry the name.
+// The silhouette follows the Canadian Gold Maple Leaf coin — tall central
+// lobe, two upper lobes reaching up and out, two lower lobes, long stem.
+// Every vertex is rounded slightly, which keeps the points from thinning to
+// nothing at home-screen size without softening the leaf into a blob.
 //
 // Run from the ios/ directory:
 //     swift Tools/generate_app_icon.swift
@@ -44,60 +45,74 @@ func brickColour(seed: Int) -> CGColor {
     ).cgColor
 }
 
-// MARK: - The clover
+// MARK: - The leaf
 
-/// The clubs suit: three circular lobes at 120 degrees, plus a flared stem.
+/// A maple leaf, in the sports-crest register: broad lobes, shallow notches,
+/// every vertex rounded off.
 ///
-/// Three bold circles is about the most legible silhouette there is at icon
-/// size, which is exactly why a deck of cards has used it since the fifteenth
-/// century. It survives being shrunk far better than anything with points.
-func cloverPath(in rect: CGRect) -> CGPath {
+/// The compromise between a botanical maple leaf and a card club. The maple
+/// silhouette is kept, because the app is called Maple Lane, but the thin
+/// spikes that vanish at 60 points are gone: the notches stop well short of the
+/// centre so each lobe keeps its mass, and rounding the corners gives the leaf
+/// the solidity a clover has.
+///
+/// Listed as the right half from the top of the central lobe down to the stem,
+/// in a 100 x 100 box. The left half is mirrored, so the leaf is symmetrical by
+/// construction.
+let halfLeaf: [(CGFloat, CGFloat)] = [
+    (50,  3),   // tip of the central lobe
+    (55, 21),
+    (67, 18),   // serration on the central lobe's shoulder
+    (63, 32),   // notch
+    (87, 26),   // upper side lobe, reaching up and out
+    (81, 43),   // notch
+    (97, 50),   // the widest point
+    (77, 59),   // notch
+    (83, 72),   // lower lobe, angling down and out
+    (59, 67),   // notch into the stem
+    (56, 76),
+    (54, 95),   // stem: long and narrow, as on the coin
+    (50, 96)
+]
+
+/// Builds a closed polygon with every corner rounded to `radius`.
+///
+/// CoreGraphics clamps the radius per corner when an edge is too short to take
+/// it, so the sharp leaf tips round off more than the shallow notches do —
+/// which is the effect wanted here.
+func roundedPolygon(_ points: [CGPoint], radius: CGFloat) -> CGPath {
     let path = CGMutablePath()
-    let square = min(rect.width, rect.height)
-    let centre = CGPoint(x: rect.midX, y: rect.midY + square * 0.085)
+    guard points.count > 2 else { return path }
 
-    let lobeRadius = square * 0.213
-    // Slightly less than two radii apart, so neighbouring lobes merge into one
-    // silhouette instead of reading as three separate dots.
-    let lobeDistance = lobeRadius * 1.19
+    // Start mid-edge rather than on a vertex, so the first corner gets rounded
+    // like every other one.
+    let last = points[points.count - 1]
+    path.move(to: CGPoint(x: (last.x + points[0].x) / 2, y: (last.y + points[0].y) / 2))
 
-    // Top, lower left, lower right.
-    for angle in [CGFloat.pi / 2, CGFloat.pi * 7 / 6, CGFloat.pi * 11 / 6] {
-        let lobe = CGPoint(
-            x: centre.x + cos(angle) * lobeDistance,
-            y: centre.y + sin(angle) * lobeDistance
+    for index in points.indices {
+        path.addArc(
+            tangent1End: points[index],
+            tangent2End: points[(index + 1) % points.count],
+            radius: radius
         )
-        path.addEllipse(in: CGRect(
-            x: lobe.x - lobeRadius, y: lobe.y - lobeRadius,
-            width: lobeRadius * 2, height: lobeRadius * 2
-        ))
+    }
+    path.closeSubpath()
+    return path
+}
+
+func mapleLeafPath(in rect: CGRect) -> CGPath {
+    let scale = min(rect.width, rect.height) / 100
+    let originX = rect.midX - 50 * scale
+
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        // Flip y: the table above reads top-down, CoreGraphics is bottom-up.
+        CGPoint(x: originX + x * scale, y: rect.minY + (100 - y) * scale)
     }
 
-    // Stem: narrow where it leaves the lobes, flaring to a wide foot, with the
-    // concave sides that make a club a club rather than a lollipop.
-    let neckHalf = lobeRadius * 0.17
-    let footHalf = lobeRadius * 0.74
-    let top = centre.y + lobeRadius * 0.10
-    let foot = rect.minY + square * 0.055
+    let right = halfLeaf.map { point($0.0, $0.1) }
+    let left = halfLeaf.dropLast().reversed().map { point(100 - $0.0, $0.1) }
 
-    path.move(to: CGPoint(x: centre.x + neckHalf, y: top))
-    path.addCurve(
-        to: CGPoint(x: centre.x + footHalf, y: foot),
-        control1: CGPoint(x: centre.x + neckHalf * 1.1, y: top - (top - foot) * 0.45),
-        control2: CGPoint(x: centre.x + footHalf * 0.42, y: foot + (top - foot) * 0.10)
-    )
-    path.addQuadCurve(
-        to: CGPoint(x: centre.x - footHalf, y: foot),
-        control: CGPoint(x: centre.x, y: foot + (top - foot) * 0.16)
-    )
-    path.addCurve(
-        to: CGPoint(x: centre.x - neckHalf, y: top),
-        control1: CGPoint(x: centre.x - footHalf * 0.42, y: foot + (top - foot) * 0.10),
-        control2: CGPoint(x: centre.x - neckHalf * 1.1, y: top - (top - foot) * 0.45)
-    )
-    path.closeSubpath()
-
-    return path
+    return roundedPolygon(right + left, radius: scale * 1.3)
 }
 
 // MARK: - Draw
@@ -135,15 +150,15 @@ if let glow = CGGradient(
     )
 }
 
-// The clover, inset so it breathes inside the rounded mask iOS applies.
+// The leaf, inset so it breathes inside the rounded mask iOS applies.
 let leafRect = canvas.insetBy(dx: CGFloat(size) * 0.085, dy: CGFloat(size) * 0.075)
-let leaf = cloverPath(in: leafRect)
+let leaf = mapleLeafPath(in: leafRect)
 
 context.saveGState()
 context.addPath(leaf)
 context.clip()
 
-// Brick bond inside the clover. Deliberately few, large courses: a fine grid
+// Brick bond inside the leaf. Deliberately few, large courses: a fine grid
 // turns to mush at 60 points on a home screen.
 let rows = 8
 let columns: CGFloat = 4.6
@@ -166,10 +181,8 @@ for row in 0..<rows {
 }
 context.restoreGState()
 
-// No keyline. The path holds four overlapping leaflets plus a stem, so
-// stroking it outlines every sub-path — including the arcs buried inside the
-// clover, which come out as stray lines across the middle. The brick against
-// asphalt carries enough contrast on its own.
+// No keyline. Brick against asphalt carries enough contrast on its own, and
+// a stroke only thickens the thin points back toward mush.
 
 // MARK: - Write
 
