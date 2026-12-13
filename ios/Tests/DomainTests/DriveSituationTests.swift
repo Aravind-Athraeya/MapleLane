@@ -83,6 +83,25 @@ final class DriveSituationTests: XCTestCase {
         XCTAssertTrue(situation.drivers(in: .centre).isEmpty)
     }
 
+    /// Regression: the drive radius was once 400 m, which quietly dropped four
+    /// of the five seeded drivers off the lane view. Drive mode must see
+    /// everyone on the road; `isImmediate()` decides who matters.
+    func testDriveModeSeesEverySeededDriver() async {
+        let useCase = LoadDriveSituationUseCase(
+            fetchNearbyDrivers: FetchNearbyDriversUseCase(
+                repository: InMemoryNearbyDriverRepository()),
+            collisionRepository: InMemoryCollisionDataRepository()
+        )
+
+        let situation = await useCase(at: .mountHope)
+
+        XCTAssertEqual(
+            situation.nearbyDrivers.count,
+            SampleCollisionData.nearbyDrivers().count,
+            "Drive mode is hiding drivers that are on the same road"
+        )
+    }
+
     func testBehindIsNegativeDistance() {
         XCTAssertFalse(driver(.seasoned, metres: -40).isAhead)
         XCTAssertTrue(driver(.seasoned, metres: 40).isAhead)

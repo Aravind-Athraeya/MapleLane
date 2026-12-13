@@ -1,6 +1,7 @@
 package ca.maplelane.data
 
 import ca.maplelane.data.inmemory.InMemoryCollisionDataRepository
+import ca.maplelane.data.seed.SampleCollisionData
 import ca.maplelane.data.inmemory.InMemoryDriverRepository
 import ca.maplelane.data.inmemory.InMemoryNearbyDriverRepository
 import ca.maplelane.domain.ValidationError
@@ -95,9 +96,17 @@ class UseCaseTest {
 
         val situation = useCase(Coordinate.MOUNT_HOPE)
 
-        assertTrue(situation.nearbyDrivers.isNotEmpty())
         assertNotNull(situation.approachingHotspot)
         assertNotNull(situation.distanceToHotspotMetres)
+
+        // Regression: the drive radius was once 400 m, which quietly dropped
+        // four of the five seeded drivers off the lane view. Drive mode must
+        // see everyone on the road; isImmediate() decides who matters.
+        assertEquals(
+            SampleCollisionData.nearbyDrivers().size,
+            situation.nearbyDrivers.size,
+            "Drive mode is hiding drivers that are on the same road"
+        )
     }
 
     @Test

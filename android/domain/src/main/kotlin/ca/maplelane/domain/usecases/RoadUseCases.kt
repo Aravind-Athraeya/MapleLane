@@ -40,7 +40,11 @@ class LoadDriveSituationUseCase(
     private val collisionRepository: CollisionDataRepository
 ) {
     suspend operator fun invoke(at: Coordinate): DriveSituation {
-        val drivers = fetchNearbyDrivers(near = at, radiusMetres = 400.0)
+        // Wide enough to pick up everyone on the road you are on. Narrowing it
+        // here would silently hide cars: whether a driver is close enough to
+        // act on is decided by relativeDistanceMetres and isImmediate(), which
+        // is traffic position, not distance from a point on a map.
+        val drivers = fetchNearbyDrivers(near = at, radiusMetres = 1_500.0)
         val hotspots = collisionRepository.hotspotsNear(at, 1_500.0)
         val nearest = hotspots.minByOrNull { at.distanceTo(it.coordinate) }
 
