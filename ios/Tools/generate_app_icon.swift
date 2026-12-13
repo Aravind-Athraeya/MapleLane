@@ -1,7 +1,11 @@
 #!/usr/bin/env swift
 
-// Draws the Maple Lane app icon: a maple leaf silhouette cut from a course of
+// Draws the Maple Lane app icon: a four-leaf clover cut from a course of
 // maple-amber bricks, on asphalt.
+//
+// The silhouette is a clover rather than a maple leaf because a maple's spikes
+// vanish at home-screen size, while rounded lobes only get softer. The bricks
+// and the amber are what carry the name.
 //
 // Run from the ios/ directory:
 //     swift Tools/generate_app_icon.swift
@@ -40,44 +44,73 @@ func brickColour(seed: Int) -> CGColor {
     ).cgColor
 }
 
-// MARK: - The leaf
+// MARK: - The clover
 
-/// A maple leaf traced clockwise from the top of the central lobe, in a
-/// 100 x 100 box. The right half is listed; the left is mirrored, which keeps
-/// the leaf symmetrical by construction.
-let halfLeaf: [(CGFloat, CGFloat)] = [
-    (50,  2),   // tip of the central spike
-    (56, 26),
-    (70, 21),   // upper serration
-    (66, 38),
-    (88, 32),   // upper side lobe
-    (84, 47),
-    (97, 55),   // the wide horizontal point
-    (74, 64),
-    (80, 81),   // lower lobe, angling down and out
-    (56, 77),
-    (54, 95),   // stem: narrow, and short enough not to dangle
-    (50, 96)
-]
-
-func leafPath(in rect: CGRect) -> CGPath {
+/// Four rounded leaflets around a centre, each notched at its tip, plus a stem.
+///
+/// Rounded lobes beat the sharp maple points at icon sizes: a spike thinner
+/// than a couple of pixels disappears into the background at 60 points, while
+/// a curve just gets softer.
+func leafletPath(centre: CGPoint, angle: CGFloat, length: CGFloat, halfWidth: CGFloat) -> CGPath {
     let path = CGMutablePath()
-    let scale = min(rect.width, rect.height) / 100
-    let originX = rect.midX - 50 * scale
-    let originY = rect.minY
+    let direction = CGPoint(x: cos(angle), y: sin(angle))
+    let perpendicular = CGPoint(x: -direction.y, y: direction.x)
 
-    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-        // Flip y: the source coordinates read top-down, CoreGraphics is bottom-up.
-        CGPoint(x: originX + x * scale, y: originY + (100 - y) * scale)
+    /// A point `along` the leaflet's axis and `across` it, from the centre.
+    func point(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
+        CGPoint(
+            x: centre.x + direction.x * length * along + perpendicular.x * halfWidth * across,
+            y: centre.y + direction.y * length * along + perpendicular.y * halfWidth * across
+        )
     }
 
-    let right = halfLeaf.map { point($0.0, $0.1) }
-    let left = halfLeaf.reversed().map { point(100 - $0.0, $0.1) }
+    let base = point(0, 0)
+    let tipLeft = point(0.97, 0.38)
+    let notch = point(0.76, 0)
+    let tipRight = point(0.97, -0.38)
 
-    path.move(to: right[0])
-    for p in right.dropFirst() { path.addLine(to: p) }
-    for p in left { path.addLine(to: p) }
+    path.move(to: base)
+    // Out along one side and round the shoulder.
+    path.addCurve(to: tipLeft, control1: point(0.14, 0.62), control2: point(0.82, 1.00))
+    // The notch at the tip, which is what makes it read as clover.
+    path.addCurve(to: notch, control1: point(1.02, 0.16), control2: point(0.90, 0.09))
+    path.addCurve(to: tipRight, control1: point(0.90, -0.09), control2: point(1.02, -0.16))
+    // Back down the other side.
+    path.addCurve(to: base, control1: point(0.82, -1.00), control2: point(0.14, -0.62))
     path.closeSubpath()
+    return path
+}
+
+func cloverPath(in rect: CGRect) -> CGPath {
+    let path = CGMutablePath()
+    let centre = CGPoint(x: rect.midX, y: rect.midY + rect.height * 0.055)
+    let length = min(rect.width, rect.height) * 0.455
+    let halfWidth = length * 0.60
+
+    // Leaflets on the diagonals, so the clover fills a square icon evenly and
+    // leaves a clean gap at the bottom for the stem.
+    for angle in stride(from: CGFloat.pi / 4, to: CGFloat.pi * 2, by: CGFloat.pi / 2) {
+        path.addPath(leafletPath(centre: centre, angle: angle,
+                                 length: length, halfWidth: halfWidth))
+    }
+
+    // Stem: a slight curve, tapering, short enough not to dangle.
+    let stemWidth = length * 0.115
+    let stemFoot = CGPoint(x: centre.x - length * 0.10, y: rect.minY + rect.height * 0.015)
+    path.move(to: CGPoint(x: centre.x + stemWidth, y: centre.y))
+    path.addCurve(
+        to: CGPoint(x: stemFoot.x + stemWidth * 0.62, y: stemFoot.y),
+        control1: CGPoint(x: centre.x + stemWidth, y: centre.y - length * 0.55),
+        control2: CGPoint(x: stemFoot.x + stemWidth * 1.5, y: stemFoot.y + length * 0.30)
+    )
+    path.addLine(to: CGPoint(x: stemFoot.x - stemWidth * 0.30, y: stemFoot.y))
+    path.addCurve(
+        to: CGPoint(x: centre.x - stemWidth, y: centre.y),
+        control1: CGPoint(x: stemFoot.x + stemWidth * 0.5, y: stemFoot.y + length * 0.34),
+        control2: CGPoint(x: centre.x - stemWidth, y: centre.y - length * 0.55)
+    )
+    path.closeSubpath()
+
     return path
 }
 
@@ -116,15 +149,15 @@ if let glow = CGGradient(
     )
 }
 
-// The leaf, inset so it breathes inside the rounded mask iOS applies.
+// The clover, inset so it breathes inside the rounded mask iOS applies.
 let leafRect = canvas.insetBy(dx: CGFloat(size) * 0.085, dy: CGFloat(size) * 0.075)
-let leaf = leafPath(in: leafRect)
+let leaf = cloverPath(in: leafRect)
 
 context.saveGState()
 context.addPath(leaf)
 context.clip()
 
-// Brick bond inside the leaf. Deliberately few, large courses: a fine grid
+// Brick bond inside the clover. Deliberately few, large courses: a fine grid
 // turns to mush at 60 points on a home screen.
 let rows = 8
 let columns: CGFloat = 4.6
@@ -147,12 +180,10 @@ for row in 0..<rows {
 }
 context.restoreGState()
 
-// A dark keyline tightens the silhouette against the glow.
-context.addPath(leaf)
-context.setStrokeColor(asphalt)
-context.setLineWidth(CGFloat(size) * 0.008)
-context.setLineJoin(.round)
-context.strokePath()
+// No keyline. The path holds four overlapping leaflets plus a stem, so
+// stroking it outlines every sub-path — including the arcs buried inside the
+// clover, which come out as stray lines across the middle. The brick against
+// asphalt carries enough contrast on its own.
 
 // MARK: - Write
 
