@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi"
 
+	"maplelane/pkg/auth"
 	"maplelane/pkg/domain"
 	"maplelane/pkg/httpx"
 )
@@ -65,12 +66,12 @@ type HistoryResponse struct {
 
 // ContributionResponse is one line of the score breakdown.
 type ContributionResponse struct {
-	Label     string  `json:"label" example:"4 years licensed"`
-	Points    int     `json:"points" example:"24"`
-	Maximum   int     `json:"maximum" example:"60"`
-	IsPenalty bool    `json:"is_penalty" example:"false"`
+	Label     string `json:"label" example:"4 years licensed"`
+	Points    int    `json:"points" example:"24"`
+	Maximum   int    `json:"maximum" example:"60"`
+	IsPenalty bool   `json:"is_penalty" example:"false"`
 	// Fraction is how full the bar should be, 0 to 1.
-	Fraction  float64 `json:"fraction" example:"0.4"`
+	Fraction float64 `json:"fraction" example:"0.4"`
 } // @name ContributionResponse
 
 // ScoreResponse is the computed score. This is the thing that used to be
@@ -173,6 +174,14 @@ func CreateDriver(w http.ResponseWriter, r *http.Request, store *Store) {
 // @Failure      500  {object}  ErrorResponse
 // @Router       /drivers/{id} [get]
 func GetDriver(w http.ResponseWriter, r *http.Request, store *Store) {
+	// Runs in both auth modes. In `off` the middleware supplies the
+	// claimed driver, so this passes; in `required` it came from a
+	// verified token, so it bites. The handler never asks which.
+	if !auth.MayActAs(r.Context(), chi.URLParam(r, "id")) {
+		auth.Forbid(w)
+		return
+	}
+
 	driver, err := store.Find(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		httpx.DomainError(w, err)
@@ -197,6 +206,14 @@ func GetDriver(w http.ResponseWriter, r *http.Request, store *Store) {
 // @Failure      500      {object}  ErrorResponse
 // @Router       /drivers/{id} [put]
 func UpdateDriver(w http.ResponseWriter, r *http.Request, store *Store) {
+	// Runs in both auth modes. In `off` the middleware supplies the
+	// claimed driver, so this passes; in `required` it came from a
+	// verified token, so it bites. The handler never asks which.
+	if !auth.MayActAs(r.Context(), chi.URLParam(r, "id")) {
+		auth.Forbid(w)
+		return
+	}
+
 	var payload HistoryRequest
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		httpx.Error(w, http.StatusBadRequest, httpx.CodeBadRequest, "Invalid request payload")
@@ -229,6 +246,14 @@ func UpdateDriver(w http.ResponseWriter, r *http.Request, store *Store) {
 // @Failure      500  {object}  ErrorResponse
 // @Router       /drivers/{id} [delete]
 func DeleteDriver(w http.ResponseWriter, r *http.Request, store *Store) {
+	// Runs in both auth modes. In `off` the middleware supplies the
+	// claimed driver, so this passes; in `required` it came from a
+	// verified token, so it bites. The handler never asks which.
+	if !auth.MayActAs(r.Context(), chi.URLParam(r, "id")) {
+		auth.Forbid(w)
+		return
+	}
+
 	if err := store.Delete(r.Context(), chi.URLParam(r, "id")); err != nil {
 		httpx.DomainError(w, err)
 		return
@@ -238,17 +263,17 @@ func DeleteDriver(w http.ResponseWriter, r *http.Request, store *Store) {
 
 // ScoringModelResponse describes the weighting itself.
 type ScoringModelResponse struct {
-	Min                 int    `json:"min" example:"0"`
-	Max                 int    `json:"max" example:"100"`
-	YearsCap            int    `json:"years_cap" example:"10"`
-	PointsPerYear       int    `json:"points_per_year" example:"6"`
-	CollisionFreeBonus  int    `json:"collision_free_bonus" example:"30"`
-	PenaltyPerCollision int    `json:"penalty_per_collision" example:"18"`
-	PenaltyPerClaim     int    `json:"penalty_per_claim" example:"4"`
-	Provisional         bool   `json:"provisional" example:"true"`
-	Note                string `json:"note"`
-	Bands               []BandResponse          `json:"bands"`
-	LicenceClasses      []LicenceClassResponse  `json:"licence_classes"`
+	Min                 int                    `json:"min" example:"0"`
+	Max                 int                    `json:"max" example:"100"`
+	YearsCap            int                    `json:"years_cap" example:"10"`
+	PointsPerYear       int                    `json:"points_per_year" example:"6"`
+	CollisionFreeBonus  int                    `json:"collision_free_bonus" example:"30"`
+	PenaltyPerCollision int                    `json:"penalty_per_collision" example:"18"`
+	PenaltyPerClaim     int                    `json:"penalty_per_claim" example:"4"`
+	Provisional         bool                   `json:"provisional" example:"true"`
+	Note                string                 `json:"note"`
+	Bands               []BandResponse         `json:"bands"`
+	LicenceClasses      []LicenceClassResponse `json:"licence_classes"`
 } // @name ScoringModelResponse
 
 type BandResponse struct {

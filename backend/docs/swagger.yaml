@@ -74,6 +74,19 @@ definitions:
         example: 0
         type: number
     type: object
+  ChallengeRequest:
+    properties:
+      driver_id:
+        format: uuid
+        type: string
+    type: object
+  ChallengeResponse:
+    properties:
+      expires_at:
+        type: string
+      nonce:
+        type: string
+    type: object
   ContributionResponse:
     properties:
       fraction:
@@ -377,6 +390,18 @@ definitions:
         example: 16
         type: integer
     type: object
+  RegisterKeyRequest:
+    properties:
+      driver_id:
+        format: uuid
+        type: string
+      public_key:
+        description: |-
+          PublicKey is a base64 Ed25519 public key, 32 bytes. The private half
+          stays in the phone's secure element and is not extractable.
+        example: MCowBQYDK2VwAyEA...
+        type: string
+    type: object
   ScoreResponse:
     properties:
       band:
@@ -468,6 +493,24 @@ definitions:
         description: Vehicle is optional. Omit it to appear as "the driver on your
           left".
     type: object
+  TokenRequest:
+    properties:
+      nonce:
+        type: string
+      signature:
+        description: Signature is base64 Ed25519 over the raw nonce bytes.
+        type: string
+    type: object
+  TokenResponse:
+    properties:
+      expires_at:
+        type: string
+      token:
+        type: string
+      token_type:
+        example: Bearer
+        type: string
+    type: object
   VehicleRequest:
     properties:
       body:
@@ -533,6 +576,109 @@ info:
   title: Maple Lane API
   version: 0.4.0
 paths:
+  /auth/challenge:
+    post:
+      consumes:
+      - application/json
+      description: Returns a single-use nonce. Sign the raw nonce bytes with the device
+        private key and exchange the signature for a token. The nonce is consumed
+        on use, so a captured signature cannot be replayed.
+      parameters:
+      - description: Driver
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/ChallengeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ChallengeResponse'
+        "400":
+          description: Malformed JSON
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "404":
+          description: No device key registered
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Request a challenge
+      tags:
+      - Auth
+  /auth/device-key:
+    post:
+      consumes:
+      - application/json
+      description: Attaches an Ed25519 public key to a driver. The private half never
+        leaves the phone's secure element, so there is no password to phish and nothing
+        to reset — revoking a device is replacing this key. Registering again replaces
+        the old key, which is how a reinstall recovers.
+      parameters:
+      - description: Device key
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/RegisterKeyRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Registered
+        "400":
+          description: Malformed JSON
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "403":
+          description: Not your profile
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "422":
+          description: Not a 32-byte base64 key
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Register a device key
+      tags:
+      - Auth
+  /auth/token:
+    post:
+      consumes:
+      - application/json
+      description: Verifies an Ed25519 signature over the nonce and returns a token
+        valid for 24 hours. The nonce is spent whether or not the signature verifies,
+        so a wrong guess costs a round trip.
+      parameters:
+      - description: Signed challenge
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/TokenRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/TokenResponse'
+        "400":
+          description: Malformed JSON
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "401":
+          description: Signature does not verify
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "404":
+          description: Unknown, used or expired challenge
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Exchange a signed challenge for a token
+      tags:
+      - Auth
   /drive-sessions:
     post:
       consumes:
@@ -1025,6 +1171,10 @@ paths:
       - Drivers
 swagger: "2.0"
 tags:
+- description: Device keys, not passwords. The service has no identity to authenticate,
+    so a client proves it holds the private half of a key its phone generated. Switched
+    off by default; see MAPLELANE_AUTH_MODE.
+  name: Auth
 - description: Your own profile, and the scoring model behind it. The one place a
     score and a history sit together.
   name: Drivers

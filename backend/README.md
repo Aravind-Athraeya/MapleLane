@@ -74,6 +74,13 @@ from the code.
 | `GET` | `/hotspots/near` | Hotspots within a radius, each with its distance |
 | `GET` | `/drive-situation` | Lanes, nearest hotspot, and the one advisory that wins |
 | `GET` | `/healthz` | Service and database health |
+| `POST` | `/auth/device-key` | Enrol a device public key |
+| `POST` | `/auth/challenge` | Get a nonce to sign |
+| `POST` | `/auth/token` | Exchange a signed nonce for a token |
+| `POST` | `/drive-sessions` | Start a drive, mint a pseudonym |
+| `GET` | `/drive-sessions/{id}` | Confirm a session is still live |
+| `PUT` | `/drive-sessions/{id}/position` | Broadcast where you are |
+| `DELETE` | `/drive-sessions/{id}` | End a drive, retire the pseudonym |
 
 Two of those deserve a note.
 
@@ -87,6 +94,41 @@ code path, nothing written. A test asserts it never touches the database.
 drawn from live values rather than constants compiled into an app. The
 boundaries are provisional; an app that hardcodes them is wrong the day after
 they change and stays wrong until everyone updates.
+
+## Authentication
+
+Switched **off** by default, and wired through every route so it can be
+switched on without touching a handler.
+
+```bash
+MAPLELANE_AUTH_MODE=required \
+MAPLELANE_AUTH_SECRET=<at least 32 bytes> make run
+```
+
+There are no passwords here, and there is nowhere to put one: the service
+collects no identity, so "log in" is the wrong frame. What a caller proves is
+that it is the same anonymous client that created a profile. The phone
+generates an Ed25519 keypair in its secure element, registers the public half,
+signs a one-shot challenge, and gets a 24-hour token whose only claim is a
+driver id. Nothing to phish, nothing to reset, and revoking a device is
+replacing one column.
+
+Three details that are easy to get wrong and are tested:
+
+- **The authorization checks are not gated by the mode.** `GET /drivers/{id}`
+  asks `auth.MayActAs` in both modes; with auth off the middleware supplies
+  the claimed driver so it passes. That is the difference between auth that
+  ships and auth that rots next to the code it was meant to protect.
+- **An unrecognised `MAPLELANE_AUTH_MODE` means `required`.** A typo in
+  deployment config must not silently disable authentication.
+- **First enrolment is open; replacing a key is not.** It has to be open, or
+  there is no way in — a token needs a key and a key would need a token. Once
+  a key exists, replacing it requires proving you hold the current one, which
+  is what stops the obvious takeover. A re-enrolment attempt without a token
+  gets a 403.
+
+What this closes: today anyone who guesses a driver UUID can read, overwrite
+or delete that profile.
 
 ## Privacy, enforced at the boundary
 

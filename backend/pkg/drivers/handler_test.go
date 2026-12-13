@@ -10,6 +10,8 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/go-chi/chi"
+
+	"maplelane/pkg/auth"
 )
 
 // Handler tests over real HTTP, with the database faked at the driver level.
@@ -29,7 +31,33 @@ func newRouter(t *testing.T) (chi.Router, sqlmock.Sqlmock) {
 	t.Cleanup(func() { db.Close() })
 
 	router := chi.NewRouter()
-	router.Route("/api/v1", func(r chi.Router) { RegisterRoutes(r, db) })
+	router.Route("/api/v1", func(r chi.Router) {
+		// The same middleware main.go installs. Without it there is no
+		// subject in the context and every authorized handler refuses — which
+		// is the correct behaviour, and worth having the tests exercise
+		// rather than bypass.
+		r.Use(auth.Middleware(auth.ModeOff, nil))
+		RegisterPublicRoutes(r, db)
+		RegisterRoutes(r, db)
+	})
+	return router, mock
+}
+
+// requiredRouter is the same service with authentication switched on.
+func requiredRouter(t *testing.T, signer *auth.Signer) (chi.Router, sqlmock.Sqlmock) {
+	t.Helper()
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	router := chi.NewRouter()
+	router.Route("/api/v1", func(r chi.Router) {
+		r.Use(auth.Middleware(auth.ModeRequired, signer))
+		RegisterPublicRoutes(r, db)
+		RegisterRoutes(r, db)
+	})
 	return router, mock
 }
 
@@ -307,5 +335,99 @@ func TestDriverResponseCarriesTheScoreForYourself(t *testing.T) {
 	}
 	if !strings.Contains(recorder.Body.String(), `"value":100`) {
 		t.Errorf("your own profile must carry your score, got %s", recorder.Body)
+	}
+}
+
+// MARK: authorization, in both modes
+
+// With auth off, a request is attributed to whatever driver it names, so the
+// check passes and behaviour is unchanged. This is what lets the service ship
+// with the checks already in place.
+func TestWithAuthOffAnyoneMayReadAProfile(t *testing.T) {
+	router, mock := newRouter(t)
+
+	mock.ExpectQuery("SELECT").
+		WithArgs("someone").
+		WillReturnRows(sqlmock.NewRows(driverColumnNames).AddRow(
+			"someone", 4, "g2", 0, 1, time.Now(),
+		))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/drivers/someone", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200 while auth is off", recorder.Code)
+	}
+}
+
+// The hole this closes: today anyone who guesses a driver UUID can read,
+// overwrite or delete that profile. With auth on, a token for one driver
+// cannot touch another.
+func TestWithAuthOnAProfileIsNotReadableByAnotherDriver(t *testing.T) {
+	signer := auth.NewSignerWithKey([]byte("a-test-signing-key-at-least-32-bytes-long"))
+	router, _ := requiredRouter(t, signer)
+
+	token, _, err := signer.Issue("driver-a", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// No ExpectQuery: the refusal must happen before the database is touched.
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/drivers/driver-b", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", recorder.Code)
+	}
+	// The refusal must not confirm that driver-b exists.
+	if strings.Contains(recorder.Body.String(), "driver-b") {
+		t.Error("the refusal echoed the id it refused, confirming it exists")
+	}
+}
+
+func TestWithAuthOnYourOwnProfileIsReadable(t *testing.T) {
+	signer := auth.NewSignerWithKey([]byte("a-test-signing-key-at-least-32-bytes-long"))
+	router, mock := requiredRouter(t, signer)
+
+	token, _, err := signer.Issue("driver-a", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mock.ExpectQuery("SELECT").
+		WithArgs("driver-a").
+		WillReturnRows(sqlmock.NewRows(driverColumnNames).AddRow(
+			"driver-a", 4, "g2", 0, 1, time.Now(),
+		))
+
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/drivers/driver-a", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200. body: %s", recorder.Code, recorder.Body)
+	}
+}
+
+func TestWithAuthOnDeletingAnotherProfileIsRefused(t *testing.T) {
+	signer := auth.NewSignerWithKey([]byte("a-test-signing-key-at-least-32-bytes-long"))
+	router, _ := requiredRouter(t, signer)
+
+	token, _, err := signer.Issue("driver-a", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request := httptest.NewRequest(http.MethodDelete, "/api/v1/drivers/driver-b", nil)
+	request.Header.Set("Authorization", "Bearer "+token)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403 — a token must not delete another profile", recorder.Code)
 	}
 }
