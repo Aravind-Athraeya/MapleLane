@@ -43,7 +43,22 @@ struct DirectionsView: View {
             SchematicRouteView(
                 route: viewModel.selectedRoute, from: viewModel.from, to: viewModel.to)
         } else if viewModel.renderer == .google {
-            googleUnavailable
+            #if GOOGLE_MAPS
+            if GoogleMapsBootstrap.isAvailable {
+                GoogleRouteMapView(
+                    route: viewModel.selectedRoute, from: viewModel.from, to: viewModel.to)
+            } else {
+                googleUnavailable(
+                    title: "No Google Maps key",
+                    detail: "Put the key in ios/Secrets/maps.key and re-run "
+                        + "Tools/generate_project.py.")
+            }
+            #else
+            googleUnavailable(
+                title: "Google Maps SDK is not linked in this build",
+                detail: "Run Tools/fetch_google_maps.sh, then "
+                    + "Tools/generate_project.py.")
+            #endif
         } else {
             RouteMapView(
                 renderer: viewModel.renderer,
@@ -58,15 +73,16 @@ struct DirectionsView: View {
     /// A silent fallback to Apple here would be the worst outcome: the
     /// deployment would believe it had switched vendor, the bill would say
     /// otherwise, and the attribution on screen would be wrong.
-    private var googleUnavailable: some View {
+    private func googleUnavailable(title: String, detail: String) -> some View {
         VStack(spacing: Theme.Spacing.s) {
             Image(systemName: "map.circle")
                 .font(.system(size: 40))
                 .foregroundColor(Theme.Palette.paint.opacity(0.4))
-            Text("Google Maps SDK is not linked in this build")
+            Text(title)
                 .font(.subheadline)
+                .multilineTextAlignment(.center)
                 .foregroundColor(Theme.Palette.paint)
-            Text("Needs an API key and a billing account. Every other renderer here needs neither.")
+            Text(detail)
                 .font(.caption)
                 .multilineTextAlignment(.center)
                 .foregroundColor(Theme.Palette.paint.opacity(0.6))

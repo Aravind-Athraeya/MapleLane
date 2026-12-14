@@ -20,6 +20,12 @@ struct MapleLaneApp: App {
         #endif
     }
 
+    init() {
+        // Must run before any map view exists, and is the only place the
+        // key is used on this side.
+        GoogleMapsBootstrap.start()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootTabView(dependencies: dependencies)

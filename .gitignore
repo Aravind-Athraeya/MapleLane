@@ -37,3 +37,12 @@ backend/.env
 
 # Footage written by MAPLELANE_STORAGE_MODE=local
 backend/var/
+
+# Google Maps SDK for iOS — 85 MB of binary, fetched not committed.
+# Tools/fetch_google_maps.sh pulls it; generate_project.py links it if present.
+ios/Vendor/
+
+# Keys. Never committed: a key in a repository is a key on somebody's bill
+# the first time the repository is cloned.
+ios/Secrets/
+ios/Sources/Generated/

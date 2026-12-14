@@ -52,6 +52,12 @@ collision stops uploading at exactly the moment its last segments become
 evidence. So silence is the crash signal: if a drive goes quiet mid-session,
 its footage is pinned rather than swept, and kept for 72 hours.
 
+**Maps are four renderers behind one setting.** `maps.renderer` is served to
+the apps at `/client-config`, so switching vendor is a restart rather than
+two app-store releases. Schematic and OpenStreetMap need nothing; Apple
+MapKit needs nothing on iOS; Google needs a key, and on iOS is pinned to
+SDK 8.3.1 — the last release that builds with Xcode 14.
+
 **Navigation** scores candidate routes against the hourly collision
 distribution rather than only distance, so the quickest route and the one that
 avoids the junction that crashes at 5pm can be told apart. The provider is an

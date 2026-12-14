@@ -193,9 +193,13 @@ Deliberate for v0.4.0, not oversights:
   footage, and carries the walkie-talkie's six phrases, but nothing on this
   side records video or opens a voice channel. That work needs a physical
   phone; a simulator has nothing to film.
-- **No Google Maps.** Routes are scored and returned by the service, but the
-  map on screen is still MapKit. The Directions provider and the map tiles
-  both need a billable API key.
+- **Google Maps is pinned to SDK 8.3.1.** That is the last release building
+  with Xcode 14, which is the last Xcode that runs on macOS 12 — the ceiling
+  for a 2015 MacBook Pro. Later releases want Xcode 15, 16 or 26. This pins
+  only the *tiles*: routes come from the Routes API, a web service, which
+  does not care how old the framework is. Fetch it with
+  `Tools/fetch_google_maps.sh`; without it the app builds unchanged and the
+  Google renderer says it is not linked.
 - **Nearby drivers are seeded, not live.** The service has a `driver_positions`
   table with an expiry, and Drive mode now writes to it, but the five drivers
   around
