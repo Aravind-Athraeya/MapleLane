@@ -34,14 +34,28 @@ routing:
   google_traffic_aware: false
 
 maps:
-  # Google on both. One vendor for tiles and for routes, so there is no
-  # question about whose content is drawn on whose map — see
-  # allow_mixed_vendors in config.yaml. iOS can be switched to apple here
-  # and restarted, but only alongside routing.mode=osrm, or the service
-  # refuses to start.
+  # ── Configuration A: Google everywhere ────────────────────────────────
+  # Shipping. One vendor for tiles and for routes, so there is no question
+  # about whose content is drawn on whose map.
   ios_renderer: google
   android_renderer: google
   attribution_required: true
+
+  # ── Configuration B: MapKit on iOS ────────────────────────────────────
+  # Apple's map on iPhone, Google on Android, Google routes on both.
+  # To switch, set ios_renderer to apple and allow_mixed_vendors to true:
+  #
+  #   ios_renderer: apple
+  #   allow_mixed_vendors: true
+  #
+  # Both lines are needed, deliberately. Google's terms restrict displaying
+  # Google Maps content — a Routes API route included — on a non-Google
+  # map, so the service refuses this pairing until someone says in writing
+  # that they have read the terms. That is a legal judgement, not a
+  # technical one, and this flag is where it gets recorded.
+  #
+  # Pending legal review. Leave false until then.
+  allow_mixed_vendors: false
 
 retention:
   sweep_interval: 30s

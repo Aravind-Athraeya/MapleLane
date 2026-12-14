@@ -82,6 +82,14 @@ maps:
   # Which map each app draws. Resolved per platform at /client-config,
   # because the platforms do not have the same options.
   #
+  # Two configurations ship. Everything else here is for development:
+  #
+  #   A  ios_renderer: google,  android_renderer: google   (current)
+  #   B  ios_renderer: apple,   android_renderer: google
+  #      + allow_mixed_vendors: true, pending legal review
+  #
+  # Android is google in both. The choice is only ever about iOS.
+  #
   #   schematic  the app's own Canvas drawing. No vendor, no key, offline.
   #   apple      MapKit. Free and keyless — iOS only.
   #   osm        OpenStreetMap tiles. Free, both platforms, needs
