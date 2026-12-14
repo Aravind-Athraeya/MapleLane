@@ -26,7 +26,7 @@ func TestOneDegreeOfLatitudeIsRoughly111Kilometres(t *testing.T) {
 
 func TestDistanceIsSymmetric(t *testing.T) {
 	a := MountHope
-	b := Coordinate{Latitude: 43.2086, Longitude: -79.8850}
+	b := Coordinate{Latitude: 43.2026, Longitude: -79.8933}
 
 	if math.Abs(a.DistanceTo(b)-b.DistanceTo(a)) > 0.001 {
 		t.Error("distance is not symmetric")
@@ -35,9 +35,9 @@ func TestDistanceIsSymmetric(t *testing.T) {
 
 // The worked value the Swift and Kotlin suites also pin.
 func TestMountHopeToUpperJamesAndRymal(t *testing.T) {
-	hotspot := Coordinate{Latitude: 43.2086, Longitude: -79.8850}
+	hotspot := Coordinate{Latitude: 43.2026, Longitude: -79.8933}
 
-	if got := MountHope.DistanceTo(hotspot); math.Abs(got-6_598) > 5 {
-		t.Errorf("distance = %v, want roughly 6598", got)
+	if got := MountHope.DistanceTo(hotspot); math.Abs(got-5_696) > 5 {
+		t.Errorf("distance = %v, want roughly 5696", got)
 	}
 }

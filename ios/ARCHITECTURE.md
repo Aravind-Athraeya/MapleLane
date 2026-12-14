@@ -257,7 +257,7 @@ bundle. There is no `TEST_HOST`, so tests do not launch the app. Note that
 The scoring, severity and advisory tests moved to
 `backend/pkg/domain`, with the logic they protect. Three figures are pinned
 identically on both sides so a drift fails in whichever suite runs first: the
-worked example scores **62**, Mount Hope to Upper James & Rymal is **6598 m**,
+worked example scores **62**, Mount Hope to Upper James & Rymal is **5696 m**,
 and that hotspot peaks **16:00–18:00 with 11 collisions**.
 
 The ViewModel tests this file listed as a next step from v0.2.0 exist as of

@@ -19,7 +19,7 @@ final class CoordinateTests: XCTestCase {
 
     func testDistanceIsSymmetric() {
         let a = Coordinate.mountHope
-        let b = Coordinate(latitude: 43.2086, longitude: -79.8850)
+        let b = Coordinate(latitude: 43.2026, longitude: -79.8933)
         XCTAssertEqual(a.distance(to: b), b.distance(to: a), accuracy: 0.001)
     }
 
@@ -29,10 +29,10 @@ final class CoordinateTests: XCTestCase {
     /// a change to either is caught. The Go side asserts the same figure in
     /// `backend/pkg/domain/coordinate_test.go`.
     func testMountHopeToUpperJamesAndRymalMatchesTheService() {
-        let hotspot = Coordinate(latitude: 43.2086, longitude: -79.8850)
+        let hotspot = Coordinate(latitude: 43.2026, longitude: -79.8933)
         XCTAssertEqual(
             Coordinate.mountHope.distance(to: hotspot),
-            6_598,
+            5_696,
             accuracy: 5,
             "If this drifts, the apps and the service disagree about what is nearby"
         )

@@ -105,7 +105,7 @@ failure mode this API has.
 
 Three figures are pinned identically here, in Swift and in Go, so a drift
 between a client and the service fails in whichever suite runs first: the
-worked example scores **62**, Mount Hope to Upper James & Rymal is **6598 m**,
+worked example scores **62**, Mount Hope to Upper James & Rymal is **5696 m**,
 and that hotspot peaks **16:00–18:00 with 11 collisions**.
 
 ## Differences from iOS

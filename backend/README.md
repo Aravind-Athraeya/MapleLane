@@ -327,7 +327,7 @@ Three figures are pinned identically in Go, Swift and Kotlin, so a drift
 between client and server is caught by whichever suite runs first:
 
 - the worked example scores **62**, which is Building
-- Mount Hope to Upper James & Rymal is **6598 m**
+- Mount Hope to Upper James & Rymal is **5696 m**
 - that hotspot's peak window is **16:00–18:00 with 11 collisions**
 
 ## Still invented

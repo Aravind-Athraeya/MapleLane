@@ -282,10 +282,30 @@ func (r googleRoute) toDomain() domain.Route {
 // step may carry a manoeuvre with no sentence, and a blank row in a list a
 // driver is reading is worse than a terse one.
 func instructionForGoogle(step googleStep) string {
-	if sentence := strings.TrimSpace(step.NavigationInstruction.Instructions); sentence != "" {
+	if sentence := oneLine(step.NavigationInstruction.Instructions); sentence != "" {
 		return sentence
 	}
 	return maneuverWords(step.NavigationInstruction.Maneuver)
+}
+
+// oneLine flattens Google's multi-line instructions.
+//
+// The API appends road conditions on their own line — "Head east toward E
+// Service Rd\nRestricted usage road" — which renders as a mangled block in
+// a list and reads as one run-on sentence when spoken. Joining with a
+// separator keeps the warning (it is worth keeping: a restricted road is
+// exactly the kind of thing a driver wants told) while making it one row.
+func oneLine(instruction string) string {
+	parts := strings.FieldsFunc(instruction, func(r rune) bool {
+		return r == '\n' || r == '\r'
+	})
+	cleaned := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			cleaned = append(cleaned, trimmed)
+		}
+	}
+	return strings.Join(cleaned, " — ")
 }
 
 func maneuverWords(maneuver string) string {

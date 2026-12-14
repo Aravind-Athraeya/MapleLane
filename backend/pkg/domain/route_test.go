@@ -255,3 +255,122 @@ func TestARouteWithNoStepsIsScoredHarmlessly(t *testing.T) {
 		t.Errorf("risk = %d, want 0", scored[0].RiskScore())
 	}
 }
+
+// A hotspot in the middle of a long instruction must be found.
+//
+// This is the bug live Google routing exposed. "Turn left onto Upper James
+// St" stood for 7.5 km of road that bends; matching against the straight
+// line between that step's two ends passed 291 m from a junction the car
+// actually drives through, so the driver was told the route was clear.
+//
+// The fix is to match against the polyline — the road itself — so the two
+// routes below differ by which road they are on, not by how Google chose to
+// chunk the instructions.
+func TestAHotspotMidwayThroughALongStepIsFound(t *testing.T) {
+	// A road that bends: south-north, bowing east in the middle. The
+	// junction sits on the bend, 300 m off the straight line between ends.
+	bend := []Coordinate{
+		{Latitude: 43.200, Longitude: -79.890},
+		{Latitude: 43.215, Longitude: -79.8865},
+		{Latitude: 43.230, Longitude: -79.890},
+	}
+	junction := CollisionHotspot{
+		ID: "mohawk", Name: "Upper James St & Mohawk Rd",
+		Coordinate:       Coordinate{Latitude: 43.215, Longitude: -79.8865},
+		YearsOfData:      3,
+		TotalCollisions:  40,
+		CollisionsByHour: make([]int, 24),
+	}
+
+	// One instruction for the whole bend, which is what Google returns.
+	route := Route{
+		Distance: 3400,
+		Duration: 5 * time.Minute,
+		Polyline: encodeForTest(bend),
+		Steps: []RouteStep{{
+			Instruction: "Turn left onto Upper James St",
+			Distance:    3400,
+			Start:       bend[0],
+			End:         bend[len(bend)-1],
+		}},
+	}
+
+	scored := ScoreRoutes([]Route{route}, []CollisionHotspot{junction}, time.Now())
+	if len(scored[0].Hazards) != 1 {
+		t.Fatalf("hazards = %d, want 1 — the junction is on this road",
+			len(scored[0].Hazards))
+	}
+
+	// And the fallback, for a provider with no geometry, still misses it —
+	// stated rather than hidden, so the limit is visible.
+	route.Polyline = ""
+	scored = ScoreRoutes([]Route{route}, []CollisionHotspot{junction}, time.Now())
+	if len(scored[0].Hazards) != 0 {
+		t.Error("with no polyline this is expected to miss; if it now passes, " +
+			"the straight-line fallback has changed and this test should be revisited")
+	}
+}
+
+// The other half of the same bug: a route that does not pass a junction
+// must not be warned about it.
+func TestAParallelRoadIsNotWarnedAboutTheOtherRoadsJunction(t *testing.T) {
+	// Two straight roads 400 m apart. The junction is on the eastern one.
+	east := []Coordinate{{Latitude: 43.200, Longitude: -79.8865}, {Latitude: 43.230, Longitude: -79.8865}}
+	west := []Coordinate{{Latitude: 43.200, Longitude: -79.8915}, {Latitude: 43.230, Longitude: -79.8915}}
+
+	junction := CollisionHotspot{
+		ID: "j", Name: "On the east road",
+		Coordinate:       Coordinate{Latitude: 43.215, Longitude: -79.8865},
+		YearsOfData:      3,
+		CollisionsByHour: make([]int, 24),
+	}
+
+	for _, c := range []struct {
+		name  string
+		shape []Coordinate
+		want  int
+	}{
+		{"the road it is on", east, 1},
+		{"a road 400 m away", west, 0},
+	} {
+		route := Route{
+			Distance: 3340, Duration: 5 * time.Minute,
+			Polyline: encodeForTest(c.shape),
+			Steps: []RouteStep{{
+				Instruction: "Continue", Distance: 3340,
+				Start: c.shape[0], End: c.shape[1],
+			}},
+		}
+		scored := ScoreRoutes([]Route{route}, []CollisionHotspot{junction}, time.Now())
+		if got := len(scored[0].Hazards); got != c.want {
+			t.Errorf("%s: hazards = %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// encodeForTest writes the polyline format, so these tests exercise the
+// real decoder rather than a hand-made coordinate slice.
+func encodeForTest(points []Coordinate) string {
+	var out []byte
+	prevLat, prevLon := 0, 0
+	for _, p := range points {
+		lat := int(p.Latitude * 1e5)
+		lon := int(p.Longitude * 1e5)
+		out = appendSigned(out, lat-prevLat)
+		out = appendSigned(out, lon-prevLon)
+		prevLat, prevLon = lat, lon
+	}
+	return string(out)
+}
+
+func appendSigned(out []byte, value int) []byte {
+	shifted := value << 1
+	if value < 0 {
+		shifted = ^shifted
+	}
+	for shifted >= 0x20 {
+		out = append(out, byte(0x20|(shifted&0x1f))+63)
+		shifted >>= 5
+	}
+	return append(out, byte(shifted)+63)
+}

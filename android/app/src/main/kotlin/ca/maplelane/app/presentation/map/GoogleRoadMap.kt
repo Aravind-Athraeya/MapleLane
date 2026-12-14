@@ -17,7 +17,9 @@ import ca.maplelane.domain.entities.CollisionHotspot
 import ca.maplelane.domain.entities.NearbyDriver
 import ca.maplelane.domain.valueobjects.Coordinate
 import com.google.android.gms.maps.model.CameraPosition
+import ca.maplelane.app.R
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapType
@@ -49,6 +51,7 @@ fun GoogleRoadMap(
         return
     }
 
+    val context = LocalContext.current
     val camera = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(LatLng(here.latitude, here.longitude), 12.5f)
     }
@@ -56,11 +59,23 @@ fun GoogleRoadMap(
     GoogleMap(
         modifier = modifier,
         cameraPositionState = camera,
-        properties = remember {
+        properties = remember(context) {
             // Normal rather than terrain or satellite: this screen is read
             // at a glance in a car, and imagery costs legibility for
             // detail nobody is looking for.
-            MapProperties(mapType = MapType.NORMAL)
+            //
+            // The night style is not a preference. Asphalt is the design —
+            // this app is looked at behind a windshield, frequently in the
+            // dark — and a white map at night is a headlight in the cabin.
+            // Points of interest are off for the same reason: a restaurant
+            // pin is one more thing to look at while driving. Highways keep
+            // the app's own amber so the route reads against them.
+            MapProperties(
+                mapType = MapType.NORMAL,
+                mapStyleOptions = MapStyleOptions.loadRawResourceStyle(
+                    context, R.raw.maps_night
+                )
+            )
         },
         uiSettings = remember {
             // No tilt, no rotate, no indoor. A map that has been spun

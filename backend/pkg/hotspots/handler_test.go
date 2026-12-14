@@ -44,7 +44,7 @@ func TestHotspotsAreServedWithTheirDerivedFigures(t *testing.T) {
 	mock.ExpectQuery("FROM collision_hotspots").
 		WillReturnRows(sqlmock.NewRows(hotspotColumnNames).AddRow(
 			"a1", "Upper James St & Rymal Rd W", "Hamilton, ON",
-			43.2086, -79.8850, 3, 48, 32, rymalHours, true,
+			43.2026, -79.8933, 3, 48, 32, rymalHours, true,
 		))
 
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/hotspots", nil)
@@ -146,7 +146,7 @@ func TestNearbyHotspotsCarryTheirDistance(t *testing.T) {
 	mock.ExpectQuery("FROM collision_hotspots").
 		WillReturnRows(sqlmock.NewRows(hotspotColumnNames).AddRow(
 			"a1", "Upper James St & Rymal Rd W", "Hamilton, ON",
-			43.2086, -79.8850, 3, 48, 32, rymalHours, true,
+			43.2026, -79.8933, 3, 48, 32, rymalHours, true,
 		))
 
 	request := httptest.NewRequest(http.MethodGet,
@@ -164,8 +164,8 @@ func TestNearbyHotspotsCarryTheirDistance(t *testing.T) {
 		t.Fatal("the near endpoint must carry a distance")
 	}
 	// The value the Swift and Kotlin suites also pin.
-	if d := *hotspots[0].DistanceMetres; d < 6_590 || d > 6_610 {
-		t.Errorf("distance = %v, want roughly 6598", d)
+	if d := *hotspots[0].DistanceMetres; d < 5_690 || d > 5_702 {
+		t.Errorf("distance = %v, want roughly 5696", d)
 	}
 }
 
@@ -175,7 +175,7 @@ func TestHotspotsBeyondTheRadiusAreExcluded(t *testing.T) {
 	mock.ExpectQuery("FROM collision_hotspots").
 		WillReturnRows(sqlmock.NewRows(hotspotColumnNames).AddRow(
 			"far", "Upper James St & Rymal Rd W", "Hamilton, ON",
-			43.2086, -79.8850, 3, 48, 32, rymalHours, true,
+			43.2026, -79.8933, 3, 48, 32, rymalHours, true,
 		))
 
 	request := httptest.NewRequest(http.MethodGet,

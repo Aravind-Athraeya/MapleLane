@@ -11,8 +11,8 @@ const DefaultRadiusMetres = 1_500.0
 
 // CoordinateResponse is a point on the map.
 type CoordinateResponse struct {
-	Latitude  float64 `json:"latitude" example:"43.2086"`
-	Longitude float64 `json:"longitude" example:"-79.8850"`
+	Latitude  float64 `json:"latitude" example:"43.2026"`
+	Longitude float64 `json:"longitude" example:"-79.8933"`
 } // @name CoordinateResponse
 
 // PeakWindowResponse is the worst two-hour window. Absent when nothing has

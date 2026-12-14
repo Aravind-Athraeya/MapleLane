@@ -221,6 +221,23 @@ func TestAStepWithNoSentenceStillSaysSomething(t *testing.T) {
 	}
 }
 
+// Google appends road conditions on their own line. Kept, because a
+// restricted road is worth telling a driver, but flattened: a newline in a
+// list row renders as a mangled block and reads as a run-on when spoken.
+func TestMultiLineInstructionsBecomeOneRow(t *testing.T) {
+	for raw, want := range map[string]string{
+		"Head east toward E Service Rd\nRestricted usage road": "Head east toward E Service Rd — Restricted usage road",
+		"Turn right\nDestination will be on the left":          "Turn right — Destination will be on the left",
+		"Turn left onto Bay St N":                              "Turn left onto Bay St N",
+		"  Merge onto ON-403 E  ":                              "Merge onto ON-403 E",
+		"\n\n":                                                 "",
+	} {
+		if got := oneLine(raw); got != want {
+			t.Errorf("oneLine(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestManeuverFallbackWording(t *testing.T) {
 	for maneuver, want := range map[string]string{
 		"DEPART":           "Start",

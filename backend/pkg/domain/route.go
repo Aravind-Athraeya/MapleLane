@@ -120,20 +120,27 @@ func ScoreRoutes(
 	scored := make([]ScoredRoute, 0, len(routes))
 
 	for _, route := range routes {
+		// Decoded once per route rather than once per hotspot: the shape is
+		// a few hundred points and the hotspot table is small, but the
+		// product of the two is not worth paying six times over.
+		shape := DecodePolyline(route.Polyline)
+
 		scored = append(scored, ScoredRoute{
 			Route:   route,
-			Hazards: hazardsOn(route, hotspots, departAt),
+			Hazards: hazardsOn(route, shape, hotspots, departAt),
 		})
 	}
 	return scored
 }
 
 // hazardsOn finds the hotspots a route passes, in the order you meet them.
-func hazardsOn(route Route, hotspots []CollisionHotspot, departAt time.Time) []RouteHazard {
+func hazardsOn(
+	route Route, shape []Coordinate, hotspots []CollisionHotspot, departAt time.Time,
+) []RouteHazard {
 	var hazards []RouteHazard
 
 	for _, hotspot := range hotspots {
-		distance, along, found := closestApproach(route, hotspot.Coordinate)
+		distance, along, found := closestApproach(route, shape, hotspot.Coordinate)
 		if !found || distance > HotspotProximityMetres {
 			continue
 		}
@@ -158,16 +165,67 @@ func hazardsOn(route Route, hotspots []CollisionHotspot, departAt time.Time) []R
 	return hazards
 }
 
-// closestApproach walks the route's steps and returns how near the route gets
-// to a point, and how far along that happens.
+// closestApproach returns how near a route passes a point, and how far
+// along the drive that happens.
 //
-// Measures to each step's *line segment*, not just its endpoints. Sampling
-// endpoints was the first implementation and it silently missed anything in
-// the middle of a long step — "continue on the highway for 20 km" would hide
-// every junction on it. Steps vary from a few metres to many kilometres, so
-// endpoint sampling is only as good as the route's instruction density, which
-// is not a property worth depending on.
-func closestApproach(route Route, target Coordinate) (distance, along float64, found bool) {
+// Measured against the route's **polyline** — the road itself, a point
+// every few metres — rather than against its steps.
+//
+// Two earlier versions got this wrong, in opposite directions. The first
+// sampled step endpoints, which missed anything in the middle of a long
+// step. The second measured to each step's straight line segment, which
+// sounds like a fix and is not: a step is an *instruction*, and "turn left
+// onto Upper James St" stands for 7.5 km of road that bends. Against live
+// Google data that produced both failures at once — a driver actually
+// travelling through Upper James & Mohawk was told the route was clear
+// (the straight line missed the junction by 291 m), while a driver on West
+// 5th Street, a different road a kilometre west, was warned about a
+// junction they never reach (that step's straight line happened to pass
+// within 100 m of it).
+//
+// The polyline has no such gap between the line and the road. Steps remain
+// the fallback for a provider that returns no geometry — the straight-line
+// development provider is the only one — and the error there is bounded by
+// the fact that its "routes" are straight lines to begin with.
+func closestApproach(
+	route Route, shape []Coordinate, target Coordinate,
+) (distance, along float64, found bool) {
+	if len(shape) > 1 {
+		return closestApproachAlongShape(shape, target)
+	}
+	return closestApproachAlongSteps(route, target)
+}
+
+// closestApproachAlongShape walks the decoded geometry.
+//
+// `along` accumulates the true distance travelled rather than scaling the
+// route total, so arrival time at a hotspot is right even where the shape
+// and the reported distance disagree slightly.
+func closestApproachAlongShape(
+	shape []Coordinate, target Coordinate,
+) (distance, along float64, found bool) {
+	best := -1.0
+	bestAlong := 0.0
+	travelled := 0.0
+
+	for i := 0; i+1 < len(shape); i++ {
+		from, to := shape[i], shape[i+1]
+		segment := from.DistanceTo(to)
+
+		d, t := distanceToSegment(target, from, to)
+		if best < 0 || d < best {
+			best = d
+			bestAlong = travelled + t*segment
+		}
+		travelled += segment
+	}
+	return best, bestAlong, best >= 0
+}
+
+// closestApproachAlongSteps is the fallback for a provider with no geometry.
+func closestApproachAlongSteps(
+	route Route, target Coordinate,
+) (distance, along float64, found bool) {
 	if len(route.Steps) == 0 {
 		return 0, 0, false
 	}
