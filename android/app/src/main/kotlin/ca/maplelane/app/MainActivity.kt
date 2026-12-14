@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import ca.maplelane.app.designsystem.MapleLaneTheme
+import ca.maplelane.app.presentation.auth.AuthGate
 
 class MainActivity : ComponentActivity() {
 
@@ -39,7 +40,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MapleLaneTheme {
-                RootScreen(dependencies)
+                // The gate, not the shell. It decides whether this deployment
+                // wants an account before anything else and hands off to the
+                // same RootScreen either way.
+                AuthGate(dependencies)
             }
         }
     }

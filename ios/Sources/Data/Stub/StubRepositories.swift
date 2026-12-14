@@ -129,6 +129,89 @@ public actor StubDriveSessionRepository: DriveSessionRepository {
     }
 }
 
+/// An account service that answers instantly and remembers what it was asked.
+///
+/// The recorded attempts are the point. Several of the rules in
+/// `AUTH_CONTRACT.md` are about what the app must *not* send — a password
+/// under twelve characters, two passwords that differ — and the only way to
+/// assert that is to count the requests that reached this far.
+public actor StubAuthRepository: AuthRepository {
+
+    private var account: Account?
+    private let failure: APIClient.Failure?
+    private var sessionEnded: (@Sendable () async -> Void)?
+
+    /// Every credential pair this stub was handed, in order. Passwords are
+    /// included because a test needs to assert they arrived unmangled; this
+    /// type exists only in test and preview builds.
+    public private(set) var signUpAttempts: [(email: String, password: String)] = []
+    public private(set) var signInAttempts: [(email: String, password: String)] = []
+    public private(set) var refreshCount = 0
+    public private(set) var signOutCount = 0
+    public private(set) var linkedDriverIDs: [String] = []
+
+    public init(account: Account? = .stub, failing failure: APIClient.Failure? = nil) {
+        self.account = account
+        self.failure = failure
+    }
+
+    public func signUp(email: EmailAddress, password: Password) async throws -> Account {
+        signUpAttempts.append((email.value, password.value))
+        if let failure { throw failure }
+        let created = Account(id: Account.stub.id, email: email.value)
+        account = created
+        return created
+    }
+
+    public func signIn(email: EmailAddress, password: Password) async throws -> Account {
+        signInAttempts.append((email.value, password.value))
+        if let failure { throw failure }
+        let existing = Account(id: Account.stub.id, email: email.value,
+                               driverID: Account.stub.driverID)
+        account = existing
+        return existing
+    }
+
+    public func refresh() async throws {
+        refreshCount += 1
+        if let failure { throw failure }
+    }
+
+    public func signOut() async {
+        signOutCount += 1
+        account = nil
+    }
+
+    public func currentAccount() async throws -> Account {
+        if let failure { throw failure }
+        guard let account else {
+            throw APIClient.Failure.unauthorized(TokenStore.sessionEndedMessage)
+        }
+        return account
+    }
+
+    public func changePassword(current: Password, new: Password) async throws {
+        if let failure { throw failure }
+    }
+
+    public func linkDriver(id: String) async throws {
+        if let failure { throw failure }
+        linkedDriverIDs.append(id)
+        account = account?.linking(driverID: id)
+    }
+
+    public func onSessionEnded(_ handler: @escaping @Sendable () async -> Void) async {
+        sessionEnded = handler
+    }
+
+    /// Fires the callback, so a test can check what the app does when a
+    /// session ends underneath it.
+    public func endSession() async {
+        account = nil
+        await sessionEnded?()
+    }
+}
+
 // MARK: - Canned values
 
 public extension Driver {
@@ -157,6 +240,19 @@ public extension Driver {
             joinedAt: Date(timeIntervalSince1970: 1_765_000_000)
         )
     }()
+}
+
+public extension Account {
+    /// Signed up, and linked to the stub driver. The id is the same shape of
+    /// deliberate nonsense as `Driver.stub`'s, so a leaked identifier in a log
+    /// is recognisably a fixture.
+    static let stub = Account(
+        id: "00000000-0000-0000-0000-00000000acc7",
+        email: "driver@example.ca",
+        driverID: Driver.stub.id,
+        createdAt: Date(timeIntervalSince1970: 1_765_000_000),
+        lastLoginAt: Date(timeIntervalSince1970: 1_765_600_000)
+    )
 }
 
 public extension NearbyDriver {

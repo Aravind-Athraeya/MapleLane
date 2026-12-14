@@ -203,6 +203,12 @@ public final class ProfileViewModel: ObservableObject {
             return "Could not reach Maple Lane. Your profile was not saved."
         case .notFound:
             return "That profile no longer exists."
+        case .unauthorized(let message), .conflict(let message), .rateLimited(let message):
+            // Account-shaped refusals. Profile does not create them, but a
+            // deployment with accounts can answer any request this way — a
+            // session that ended between screens, most likely — and the
+            // service's own sentence beats "could not be saved".
+            return message
         case .server, .decoding:
             return "That profile could not be saved."
         }

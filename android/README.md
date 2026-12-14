@@ -19,7 +19,7 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"
 cd ../backend && make run &           # the app has nothing to show without it
 cd ../android
 
-./gradlew :domain:test :data:test     # 27 unit tests, no emulator needed
+./gradlew :domain:test :data:test     # 76 unit tests, no emulator needed
 ./gradlew :app:assembleDebug          # builds app/build/outputs/apk/debug/
 ./gradlew installDebug                # onto a connected device or emulator
 ```
@@ -66,17 +66,21 @@ This is stricter than the iOS build, where the same rule is enforced by folder
 convention and a grep. Here the compiler does it. That split is the step
 [`../ios/ARCHITECTURE.md`](../ios/ARCHITECTURE.md) lists as iOS's next move.
 
-The practical payoff: `./gradlew :domain:test :data:test` runs 36 tests in
+The practical payoff: `./gradlew :domain:test :data:test` runs 76 tests in
 about a second with no Android SDK, no emulator, no device and no network.
-The remaining 11 live in `:app`, because `ProfileState` is the one piece of
-screen logic worth pinning and it sits above the module boundary.
+The remaining 36 live in `:app`, because `ProfileState`, `SignInState`,
+`SignUpState` and `SessionState` are screen logic worth pinning and they sit
+above the module boundary.
 
 `:data` stays a plain Kotlin library too, which is why HTTP goes through
 `java.net.HttpURLConnection` rather than OkHttp or Retrofit: five kinds of
 request do not justify pulling an Android-flavoured dependency into the one
 module that is meant to test on the JVM in milliseconds. The
 SharedPreferences-backed cache lives in `:app` for the same reason — it needs
-`android.content.Context`, so it implements an interface `:data` declares.
+`android.content.Context`, so it implements an interface `:data` declares. The
+`EncryptedSharedPreferences` token store added in v0.4.0 follows the same
+pattern: `TokenStore` is declared in `:data` and `EncryptedTokenStore`
+implements it in `:app`.
 
 ## Tests
 
@@ -86,10 +90,22 @@ SharedPreferences-backed cache lives in `:app` for the same reason — it needs
 | `DrivingHistoryTest` | domain | Local validation, including the G1-for-a-decade contradiction |
 | `CoordinateTest` | domain | Distance maths |
 | `ApiContractTest` | data | That the service's responses decode into the right domain values |
+| `CredentialsTest` | domain | That an awkward but legal email address is accepted and an obvious mistake is not, and that twelve characters means twelve |
+| `AuthUseCaseTest` | domain | That a credential the app can already tell is wrong never becomes a request |
+| `AuthSessionTest` | data | The session machinery against a real JDK HTTP server: the bearer header, one refresh per 401, and that two concurrent 401s cause exactly **one** refresh |
+| `SignInStateTest` / `SignUpStateTest` | app | That the service's own wording is what a person is shown, and that submit is dead while a request is out |
+| `SessionStateTest` | app | That `MAPLELANE_AUTH_MODE=off` still reaches the app without a sign-in |
 
-47 tests, up from 27 in v0.3.0: `DriveSessionTest` covers the drive pseudonym
-and `ProfileStateTest` covers what the Profile screen shows, mirroring the
-iOS suite case for case.
+112 tests, up from 47 in v0.3.0. `DriveSessionTest` covers the drive pseudonym
+and `ProfileStateTest` covers what the Profile screen shows, mirroring the iOS
+suite case for case. The 65 added in v0.4.0 are all accounts.
+
+The one worth reading is `two concurrent 401s cause exactly one refresh`. The
+contract rotates the refresh token on every use, so a second simultaneous
+refresh presents a token the service revoked microseconds earlier and signs a
+working session out. It is tested against a real `com.sun.net.httpserver`
+instance — which ships with the JDK and so costs no dependency — because a
+simulated race is not a race.
 
 `RoadScoreTest`, `CollisionHotspotTest`,
 `DriveSituationTest`, `SeedDataTest` and `UseCaseTest` moved to
@@ -119,6 +135,7 @@ and that hotspot peaks **16:00–18:00 with 11 collisions**.
 | HTTP | `URLSession` | `HttpURLConnection` |
 | JSON | `Codable` | kotlinx.serialization |
 | Offline cache | `UserDefaults` | `SharedPreferences` |
+| Refresh token | Keychain | `EncryptedSharedPreferences` |
 | Service address | `localhost` | `10.0.2.2` |
 
 **The map is the one real gap.** Google's Maps SDK needs a billable API key, so
@@ -140,6 +157,7 @@ or Mapbox means replacing `RoadMapScreen.kt` and nothing beneath it.
 | Kotlin | 1.8.22 | |
 | Compose Compiler | 1.4.8 | Must match Kotlin 1.8.22 exactly |
 | kotlinx.serialization | 1.5.1 | Last line that pairs with Kotlin 1.8.22; its plugin must also match exactly |
+| security-crypto | 1.1.0-alpha06 | The newest release AGP 7.4.2 accepts; alpha07 and 1.1.0 both demand AGP 8.1.1 and compileSdk 34 |
 | compileSdk | 33 | Compose needs 33 or newer |
 | minSdk | 24 | |
 
@@ -162,7 +180,16 @@ Same as iOS, and for the same reasons:
   table with an expiry, and Drive mode writes to it, but the five drivers
   around you are still seed rows.
 - **Cleartext HTTP to 10.0.2.2.** Scoped to that host, but still cleartext.
-- **No instrumented tests.** The 27 here are JVM tests. UI tests would need an
+- **No email verification and no password reset.** Both are named in
+  `backend/docs/AUTH_CONTRACT.md` as out of scope, and both are said out loud on
+  the sign-up screen rather than discovered: nothing proves an address belongs to
+  the person who typed it, and a forgotten password is an unrecoverable account.
+- **`accounts_required` is not published yet.** The gate is a flag read from
+  `/client-config`, defaulting to false, so every deployment today behaves as
+  `MAPLELANE_AUTH_MODE=off` and an unauthenticated driver goes straight to the
+  map with accounts offered rather than demanded. Until the service publishes the
+  field, the required path is exercised only by `SessionStateTest`.
+- **No instrumented tests.** The 112 here are JVM tests. UI tests would need an
   emulator, and this machine is a 2015 Intel MacBook.
 
 Fixed since v0.2.0: **the profile persists.** `SharedPreferencesDriverCache`

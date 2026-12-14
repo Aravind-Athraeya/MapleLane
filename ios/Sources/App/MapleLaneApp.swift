@@ -28,7 +28,10 @@ struct MapleLaneApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootTabView(dependencies: dependencies)
+            // The gate, not the tabs. When this deployment does not require an
+            // account it resolves straight to `RootTabView` with no request
+            // made, so a development build still comes up on the map.
+            AuthGateView(dependencies: dependencies)
                 .environmentObject(dependencies)
                 .tint(Theme.Palette.brick)
                 // Asphalt is the design, not a system preference. This app is

@@ -85,6 +85,15 @@ type AuthConfig struct {
 	Secret string
 	// TokenTTL is how long a device token lasts.
 	TokenTTL time.Duration
+	// AccountsRequired tells the apps to put sign-in in front of the product.
+	//
+	// Separate from Mode on purpose. Mode governs whether the service
+	// *enforces* authentication; this governs whether the apps *ask* for it.
+	// They are usually flipped together, but not always: a deployment can
+	// want accounts enforced while a beta build still opens straight onto
+	// the map, and the reverse — asking for a sign-in the service will not
+	// honour — is a wall with nothing behind it.
+	AccountsRequired bool
 }
 
 // MapsConfig is the one section the service does not consume itself.

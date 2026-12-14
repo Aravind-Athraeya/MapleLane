@@ -2,25 +2,35 @@ package ca.maplelane.app
 
 import android.content.Context
 import ca.maplelane.data.remote.ApiClient
+import ca.maplelane.data.remote.AuthenticatedApi
 import ca.maplelane.data.remote.RemoteCollisionDataRepository
 import ca.maplelane.data.remote.RemoteDriveSituationRepository
 import ca.maplelane.data.remote.RemoteDriverRepository
 import ca.maplelane.data.remote.RemoteDriveSessionRepository
 import ca.maplelane.data.remote.RemoteClientConfigRepository
 import ca.maplelane.data.remote.RemoteNearbyDriverRepository
+import ca.maplelane.data.stub.StubAuthRepository
 import ca.maplelane.data.stub.StubClientConfigRepository
 import ca.maplelane.data.stub.StubCollisionDataRepository
 import ca.maplelane.data.stub.StubDriveSessionRepository
 import ca.maplelane.data.stub.StubDriveSituationRepository
 import ca.maplelane.data.stub.StubDriverRepository
 import ca.maplelane.data.stub.StubNearbyDriverRepository
+import ca.maplelane.domain.repositories.AuthRepository
 import ca.maplelane.domain.repositories.ClientConfigRepository
 import ca.maplelane.domain.repositories.CollisionDataRepository
 import ca.maplelane.domain.repositories.DriveSessionRepository
 import ca.maplelane.domain.repositories.DriveSituationRepository
 import ca.maplelane.domain.repositories.DriverRepository
 import ca.maplelane.domain.repositories.NearbyDriverRepository
+import ca.maplelane.domain.usecases.ChangePasswordUseCase
 import ca.maplelane.domain.usecases.ClearDriverProfileUseCase
+import ca.maplelane.domain.usecases.CurrentAccountUseCase
+import ca.maplelane.domain.usecases.LinkDriverUseCase
+import ca.maplelane.domain.usecases.RestoreSessionUseCase
+import ca.maplelane.domain.usecases.SignInUseCase
+import ca.maplelane.domain.usecases.SignOutUseCase
+import ca.maplelane.domain.usecases.SignUpUseCase
 import ca.maplelane.domain.usecases.FetchCollisionHotspotsUseCase
 import ca.maplelane.domain.usecases.FetchNearbyDriversUseCase
 import ca.maplelane.domain.usecases.LoadDriveSituationUseCase
@@ -54,6 +64,12 @@ class AppDependencies(
      */
     val clientConfigRepository: ClientConfigRepository,
     /**
+     * Accounts. Exposed rather than hidden behind use cases alone because the
+     * shell needs to register for a forced sign-out, which is an event rather
+     * than an action and so has no use case to wrap it.
+     */
+    val authRepository: AuthRepository,
+    /**
      * Where the phone is. One instance, shared: two location clients asking
      * the same question is two GPS warm-ups and two battery costs for one
      * answer. Null in tests and previews, which never need a real fix.
@@ -71,6 +87,13 @@ class AppDependencies(
     val startDrive get() = StartDriveUseCase(driveSessionRepository)
     val broadcastPosition get() = BroadcastPositionUseCase(driveSessionRepository)
     val endDrive get() = EndDriveUseCase(driveSessionRepository)
+    val signUp get() = SignUpUseCase(authRepository)
+    val signIn get() = SignInUseCase(authRepository)
+    val signOut get() = SignOutUseCase(authRepository)
+    val restoreSession get() = RestoreSessionUseCase(authRepository)
+    val currentAccount get() = CurrentAccountUseCase(authRepository)
+    val changePassword get() = ChangePasswordUseCase(authRepository)
+    val linkDriver get() = LinkDriverUseCase(authRepository)
 
     companion object {
         /**
@@ -86,7 +109,8 @@ class AppDependencies(
             collisionRepository: CollisionDataRepository = StubCollisionDataRepository(),
             driveSituationRepository: DriveSituationRepository = StubDriveSituationRepository(),
             driveSessionRepository: DriveSessionRepository = StubDriveSessionRepository(),
-            clientConfigRepository: ClientConfigRepository = StubClientConfigRepository()
+            clientConfigRepository: ClientConfigRepository = StubClientConfigRepository(),
+            authRepository: AuthRepository = StubAuthRepository()
         ) = AppDependencies(
             driverRepository = driverRepository,
             nearbyDriverRepository = nearbyDriverRepository,
@@ -94,6 +118,7 @@ class AppDependencies(
             driveSituationRepository = driveSituationRepository,
             driveSessionRepository = driveSessionRepository,
             clientConfigRepository = clientConfigRepository,
+            authRepository = authRepository,
             location = null
         )
 
@@ -106,7 +131,11 @@ class AppDependencies(
             context: Context,
             baseUrl: String = ApiClient.LOCAL_BASE_URL
         ): AppDependencies {
-            val client = ApiClient(baseUrl)
+            // The client and the auth repository are built together because
+            // they need each other: one attaches the bearer token the other
+            // owns. Everything downstream just takes the client.
+            val api = AuthenticatedApi(baseUrl, EncryptedTokenStore(context))
+            val client = api.client
             val drivers = RemoteDriverRepository(
                 client = client,
                 cache = SharedPreferencesDriverCache(context)
@@ -124,6 +153,7 @@ class AppDependencies(
                     driverId = { drivers.currentDriver()?.id }
                 ),
                 clientConfigRepository = RemoteClientConfigRepository(client),
+                authRepository = api.authRepository,
                 location = LocationService(context)
             )
         }

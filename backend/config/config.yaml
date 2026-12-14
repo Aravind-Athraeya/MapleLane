@@ -37,6 +37,18 @@ auth:
   mode: "off"
   token_ttl: 1h
 
+  # Whether the apps put sign-in in front of the product.
+  #
+  # A user-experience gate, not a security boundary. Every protected
+  # endpoint answers 401 on its own whatever this says, so a client that
+  # ignored it gains nothing but a screen it did not have to look at.
+  #
+  # Separate from `mode` on purpose: that governs whether the service
+  # *enforces* auth, this governs whether the apps *ask*. Usually flipped
+  # together — asking for a sign-in the service will not honour is a wall
+  # with nothing behind it.
+  accounts_required: false
+
 storage:
   # local | s3. Local writes inside the backend folder: nothing to configure,
   # nothing to pay for, and obvious where it went.

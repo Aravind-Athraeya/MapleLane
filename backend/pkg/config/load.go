@@ -100,9 +100,10 @@ func Load(dir string) (Config, error) {
 			SSLMode:  v.GetString("db.sslmode"),
 		},
 		Auth: AuthConfig{
-			Mode:     auth.Mode(strings.TrimSpace(v.GetString("auth.mode"))),
-			Secret:   strings.TrimSpace(v.GetString("auth.secret")),
-			TokenTTL: v.GetDuration("auth.token_ttl"),
+			Mode:             auth.Mode(strings.TrimSpace(v.GetString("auth.mode"))),
+			Secret:           strings.TrimSpace(v.GetString("auth.secret")),
+			TokenTTL:         v.GetDuration("auth.token_ttl"),
+			AccountsRequired: v.GetBool("auth.accounts_required"),
 		},
 		Storage: storage.Config{
 			Mode:             storage.Mode(strings.TrimSpace(v.GetString("storage.mode"))),
@@ -176,6 +177,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("auth.mode", string(auth.ModeOff))
 	v.SetDefault("auth.secret", "")
 	v.SetDefault("auth.token_ttl", "1h")
+	v.SetDefault("auth.accounts_required", false)
 
 	v.SetDefault("storage.mode", string(storage.ModeLocal))
 	v.SetDefault("storage.local_path", storage.DefaultLocalPath)

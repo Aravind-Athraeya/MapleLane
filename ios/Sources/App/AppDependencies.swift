@@ -25,6 +25,23 @@ public final class AppDependencies: ObservableObject {
     /// Routes and the deployment's client configuration.
     public let routing: RoutingRepository
 
+    private let authRepository: AuthRepository
+
+    /// Whether this build puts a sign-in wall in front of the app, when the
+    /// service has not been asked yet.
+    ///
+    /// The real answer is `accounts_required` from `/client-config`, so that
+    /// one deployment gives both apps one answer. This is the floor beneath
+    /// it: false, so a cold launch against an unreachable service opens the
+    /// app rather than a wall with nothing behind it.
+    ///
+    /// It stays overridable from the environment because the simulator and CI
+    /// sometimes need to force the signed-out path without a service to
+    /// configure. Forcing it *on* is honoured; the served value can only ever
+    /// turn the gate on, never off, so a forged configuration cannot remove a
+    /// wall somebody asked for.
+    public let requiresAuthentication: Bool
+
     public init(
         driverRepository: DriverRepository,
         nearbyDriverRepository: NearbyDriverRepository,
@@ -34,7 +51,9 @@ public final class AppDependencies: ObservableObject {
         // No default: a LocationService is @MainActor, and a default argument
         // is evaluated at the call site where that isolation does not hold.
         location: LocationService,
-        routing: RoutingRepository
+        routing: RoutingRepository,
+        authRepository: AuthRepository = StubAuthRepository(),
+        requiresAuthentication: Bool = false
     ) {
         self.driverRepository = driverRepository
         self.nearbyDriverRepository = nearbyDriverRepository
@@ -43,13 +62,22 @@ public final class AppDependencies: ObservableObject {
         self.driveSessionRepository = driveSessionRepository
         self.location = location
         self.routing = routing
+        self.authRepository = authRepository
+        self.requiresAuthentication = requiresAuthentication
     }
 
     /// The live app: everything behind the Maple Lane service.
     ///
     /// One `APIClient` is shared, so one base URL change moves every screen.
     public convenience init(baseURL: URL = APIClient.localBaseURL) {
-        let client = APIClient(baseURL: baseURL)
+        // One session store, shared by the client that attaches the access
+        // token and the repository that issues one. The refresh token goes to
+        // the Keychain; see `KeychainRefreshTokenStorage` for why that and not
+        // `UserDefaults`, which is where `DriverCache` keeps a score and is
+        // the right place for a score and the wrong one for a credential.
+        let tokens = TokenStore(storage: KeychainRefreshTokenStorage())
+        let client = APIClient(baseURL: baseURL, tokens: tokens)
+
         let drivers = RemoteDriverRepository(client: client)
         self.init(
             driverRepository: drivers,
@@ -64,7 +92,9 @@ public final class AppDependencies: ObservableObject {
                 driverID: { await drivers.currentDriver()?.id }
             ),
             location: LocationService(),
-            routing: RemoteRoutingRepository(client: client)
+            routing: RemoteRoutingRepository(client: client),
+            authRepository: RemoteAuthRepository(client: client, tokens: tokens),
+            requiresAuthentication: AuthMode.current.isRequired
         )
     }
 
@@ -112,5 +142,40 @@ public final class AppDependencies: ObservableObject {
 
     public var loadDriveSituation: LoadDriveSituationUseCase {
         LoadDriveSituationUseCase(repository: driveSituationRepository)
+    }
+
+    // MARK: Accounts
+
+    public var signUp: SignUpUseCase {
+        SignUpUseCase(repository: authRepository)
+    }
+
+    public var signIn: SignInUseCase {
+        SignInUseCase(repository: authRepository)
+    }
+
+    public var restoreSession: RestoreSessionUseCase {
+        RestoreSessionUseCase(repository: authRepository)
+    }
+
+    public var signOut: SignOutUseCase {
+        SignOutUseCase(repository: authRepository)
+    }
+
+    public var changePassword: ChangePasswordUseCase {
+        ChangePasswordUseCase(repository: authRepository)
+    }
+
+    public var linkDriver: LinkDriverUseCase {
+        LinkDriverUseCase(repository: authRepository)
+    }
+
+    /// Registers a callback for a session ending without the person asking.
+    ///
+    /// Not a use case: nothing is being done, something is being watched for.
+    /// `SessionViewModel` is the only caller, because it owns the question of
+    /// which screen the app is showing.
+    public func onSessionEnded(_ handler: @escaping @Sendable () async -> Void) async {
+        await authRepository.onSessionEnded(handler)
     }
 }

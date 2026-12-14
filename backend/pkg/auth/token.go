@@ -19,7 +19,21 @@ var (
 	ErrTokenMalformed = errors.New("token is malformed")
 	ErrTokenSignature = errors.New("token signature does not verify")
 	ErrTokenExpired   = errors.New("token has expired")
+	ErrTokenAudience  = errors.New("token was issued for something else")
 	ErrNoSigningKey   = errors.New("no signing key configured")
+)
+
+// The two things a token can be about.
+//
+// There are now two ways to authenticate — a device key and an email account —
+// and they name different subjects: a driver id and an account id. Both are
+// UUIDs, so without an audience a token minted for one would be silently
+// accepted as the other, and an account id would arrive at a handler asking
+// "is the caller this driver?". The audience is what makes that a rejection
+// rather than a confusion.
+const (
+	AudienceDevice  = "device"
+	AudienceAccount = "account"
 )
 
 // TokenLifetime is how long a token is good for.
@@ -80,22 +94,39 @@ func NewEphemeralSigner() (*Signer, error) {
 
 // claims is the entire token payload.
 //
-// One subject and two timestamps. Nothing else is in here because nothing
-// else is known: no name, no email, no role. A token that carried a profile
-// would be a profile travelling through every proxy and log on the way.
+// One subject, an audience and two timestamps. Nothing else is in here because
+// nothing else is known: no name, no email, no role. A token that carried a
+// profile would be a profile travelling through every proxy and log on the
+// way — and that is now true of an email as well, which is exactly why the
+// account token names an account id and not the address behind it.
 type claims struct {
 	Sub string `json:"sub"`
+	Aud string `json:"aud,omitempty"`
 	Iat int64  `json:"iat"`
 	Exp int64  `json:"exp"`
 }
 
-// Issue mints a token for a driver.
+// Issue mints a device token for a driver.
 func (s *Signer) Issue(driverID string, now time.Time) (string, time.Time, error) {
-	expiry := now.Add(TokenLifetime)
+	return s.IssueFor(driverID, AudienceDevice, TokenLifetime, now)
+}
+
+// IssueFor mints a token for a named audience with an explicit lifetime.
+//
+// The lifetime is a parameter rather than the constant above because the two
+// audiences want different answers: a device re-signs a challenge in its
+// secure element, which is cheap and silent, whereas an account refresh is a
+// round trip against a rotating token. Accounts therefore take the shorter
+// `auth.token_ttl` and lean on refresh; devices keep the day they had.
+func (s *Signer) IssueFor(
+	subject, audience string, lifetime time.Duration, now time.Time,
+) (string, time.Time, error) {
+	expiry := now.Add(lifetime)
 
 	header := encodeSegment([]byte(`{"alg":"HS256","typ":"JWT"}`))
 	payload, err := json.Marshal(claims{
-		Sub: driverID,
+		Sub: subject,
+		Aud: audience,
 		Iat: now.Unix(),
 		Exp: expiry.Unix(),
 	})
@@ -107,8 +138,18 @@ func (s *Signer) Issue(driverID string, now time.Time) (string, time.Time, error
 	return signing + "." + encodeSegment(s.sign(signing)), expiry, nil
 }
 
-// Verify checks a token and returns its subject.
+// Verify checks a device token and returns the driver it is about.
 func (s *Signer) Verify(token string, now time.Time) (string, error) {
+	return s.VerifyFor(token, AudienceDevice, now)
+}
+
+// VerifyFor checks a token and returns its subject, refusing one minted for a
+// different audience.
+//
+// A token with no `aud` at all counts as a device token: every token issued
+// before accounts existed is in that shape, and rejecting them would have
+// logged out every enrolled phone at deploy time for no security gain.
+func (s *Signer) VerifyFor(token, audience string, now time.Time) (string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return "", ErrTokenMalformed
@@ -137,6 +178,13 @@ func (s *Signer) Verify(token string, now time.Time) (string, error) {
 
 	if c.Sub == "" {
 		return "", ErrTokenMalformed
+	}
+	presented := c.Aud
+	if presented == "" {
+		presented = AudienceDevice
+	}
+	if presented != audience {
+		return "", ErrTokenAudience
 	}
 	if now.Unix() >= c.Exp {
 		return "", ErrTokenExpired

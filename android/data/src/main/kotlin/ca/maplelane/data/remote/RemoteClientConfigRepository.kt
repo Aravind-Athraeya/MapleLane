@@ -10,7 +10,15 @@ import kotlinx.serialization.Serializable
 private data class ClientConfigDto(
     @SerialName("map_renderer") val mapRenderer: String = "schematic",
     @SerialName("routing_provider") val routingProvider: String = "local",
-    @SerialName("routes_are_approximate") val routesAreApproximate: Boolean = true
+    @SerialName("routes_are_approximate") val routesAreApproximate: Boolean = true,
+    /**
+     * Not in `backend/docs/AUTH_CONTRACT.md` and not published by the service
+     * today, so every deployment currently decodes as false — which is exactly
+     * `MAPLELANE_AUTH_MODE=off`, the mode this app is developed in. The field
+     * is here so that turning accounts on becomes a server restart rather than
+     * an app-store release, the same argument `map_renderer` already won.
+     */
+    @SerialName("accounts_required") val accountsRequired: Boolean = false
 )
 
 class RemoteClientConfigRepository(private val client: ApiClient) : ClientConfigRepository {
@@ -25,7 +33,8 @@ class RemoteClientConfigRepository(private val client: ApiClient) : ClientConfig
         return ClientConfig(
             mapRenderer = MapRenderer.fromWire(dto.mapRenderer),
             routingProvider = dto.routingProvider,
-            routesAreApproximate = dto.routesAreApproximate
+            routesAreApproximate = dto.routesAreApproximate,
+            accountsRequired = dto.accountsRequired
         )
     }
 }

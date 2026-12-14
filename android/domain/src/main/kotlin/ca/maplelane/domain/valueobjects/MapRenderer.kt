@@ -62,10 +62,26 @@ data class ClientConfig(
      * True when routes are straight lines rather than roads, so a screen
      * can say so instead of presenting geometry as directions.
      */
-    val routesAreApproximate: Boolean
+    val routesAreApproximate: Boolean,
+    /**
+     * Whether this deployment insists on an account before anything else works.
+     *
+     * The app has run without accounts since v0.1.0 and still must: that is
+     * what `MAPLELANE_AUTH_MODE=off` means, and it is how this app is developed
+     * every day. So the gate is this flag, asked for and defaulted to false,
+     * rather than a 401 somewhere deep in a screen — discovering the policy by
+     * being refused is the crash-shaped version of asking.
+     *
+     * False is the safe default in both directions. A deployment that does not
+     * publish the field behaves exactly as it does today, and a deployment that
+     * does require accounts still refuses every request with a 401, so the
+     * worst this default can do is show a driver the app before telling them to
+     * sign in — it cannot show them anybody's data.
+     */
+    val accountsRequired: Boolean = false
 ) {
     companion object {
         /** Used before the service answers, and if it never does. */
-        val FALLBACK = ClientConfig(MapRenderer.SCHEMATIC, "local", true)
+        val FALLBACK = ClientConfig(MapRenderer.SCHEMATIC, "local", true, accountsRequired = false)
     }
 }

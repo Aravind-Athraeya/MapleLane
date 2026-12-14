@@ -36,7 +36,8 @@ public struct RemoteRoutingRepository: RoutingRepository {
         return ClientConfig(
             mapRenderer: MapRenderer(wireName: response.mapRenderer),
             routingProvider: response.routingProvider,
-            routesAreApproximate: response.routesAreApproximate)
+            routesAreApproximate: response.routesAreApproximate,
+            accountsRequired: response.accountsRequired ?? false)
     }
 }
 
@@ -46,7 +47,8 @@ struct ClientConfigDTO: Decodable {
     let mapRenderer: String
     let routingProvider: String
     let routesAreApproximate: Bool
-
+    /// Defaulted, so an older service that does not publish it still decodes.
+    let accountsRequired: Bool?
 }
 
 struct RoutesDTO: Decodable {

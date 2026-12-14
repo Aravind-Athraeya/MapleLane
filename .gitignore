@@ -46,3 +46,10 @@ ios/Vendor/
 # the first time the repository is cloned.
 ios/Secrets/
 ios/Sources/Generated/
+
+# Open collision data pulled from the City of Hamilton's ArcGIS layers by
+# backend/cmd/collisions. 110 MB of newline-delimited JSON that is already
+# published elsewhere and re-downloadable in two minutes — a cache, not a
+# source. The profile derived from it, backend/docs/COLLISION_DATA.md, IS
+# committed, because the conclusions are the part worth reviewing.
+downloads/

@@ -8,7 +8,11 @@ public extension AppDependencies {
     /// to be reachable from tests; the composition root does not.
     static func preview(
         driver: Driver? = .stub,
-        situation: DriveSituation? = .stub
+        situation: DriveSituation? = .stub,
+        account: Account? = .stub,
+        /// Previews of the auth screens need the gate closed; every other
+        /// preview wants it open, which is also the development default.
+        requiresAuthentication: Bool = false
     ) -> AppDependencies {
         AppDependencies(
             driverRepository: StubDriverRepository(driver: driver),
@@ -17,7 +21,9 @@ public extension AppDependencies {
             driveSituationRepository: StubDriveSituationRepository(situation: situation),
             driveSessionRepository: StubDriveSessionRepository(),
             location: LocationService(),
-            routing: StubRoutingRepository()
+            routing: StubRoutingRepository(),
+            authRepository: StubAuthRepository(account: account),
+            requiresAuthentication: requiresAuthentication
         )
     }
 }

@@ -21,6 +21,215 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/accounts": {
+            "post": {
+                "description": "Registers an email and a password and returns a signed-in session. The password is stored as an argon2id hash and the refresh token only as a SHA-256 digest, so neither can be recovered from the database. The email address is not verified — there is no mail sender — so an address here proves nothing beyond that somebody typed it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "Create an account",
+                "parameters": [
+                    {
+                        "description": "Email and password",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CredentialsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/SessionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed JSON",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "That email is already registered",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Malformed email, or a password shorter than 12 characters",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/accounts/me": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The account behind the access token. Carries no driving history and no score: those live on /drivers/{id}, and keeping them apart is what stops any endpoint joining identity to driving.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "The signed-in account",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/AccountResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid access token",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "The account behind this token is gone",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/accounts/me/driver": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Points the account at a driver profile, so a reinstall can find its history again. The link is one-directional and nullable: the driver row holds no account id, and deleting a driving history clears the link rather than deleting the account.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "Link a driving profile",
+                "parameters": [
+                    {
+                        "description": "The driver profile",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/LinkDriverRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Linked"
+                    },
+                    "400": {
+                        "description": "Malformed JSON",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "No valid access token",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such driver profile",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "That profile is already linked to another account",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "driver_id is required",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/accounts/me/password": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Verifies the current password, writes a new argon2id hash and revokes every refresh token the account has, in one transaction. Changing a password is how somebody responds to a suspected compromise, so it has to actually log the other device out — a new password that left the intruder's refresh token live would be worse than useless, because the person would believe they had fixed it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "Change the password",
+                "parameters": [
+                    {
+                        "description": "Current and new password",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/ChangePasswordRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Changed; every session is now signed out"
+                    },
+                    "400": {
+                        "description": "Malformed JSON",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "current_password is wrong",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "new_password is shorter than 12 characters",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/challenge": {
             "post": {
                 "description": "Returns a single-use nonce. Sign the raw nonce bytes with the device private key and exchange the signature for a token. The nonce is consumed on use, so a captured signature cannot be replayed.",
@@ -1255,9 +1464,168 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/sessions": {
+            "post": {
+                "description": "Returns an access token and a refresh token. A wrong email and a wrong password are refused identically, in the same words and in the same time, because telling them apart tells an attacker which half to keep. Ten consecutive failures lock that email address for fifteen minutes, and a correct password inside that window still fails. The lock is keyed on the address rather than on the account, so an address that was never registered locks and answers 429 identically — otherwise the lockout would tell an attacker in ten requests which addresses have accounts.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "Sign in",
+                "parameters": [
+                    {
+                        "description": "Email and password",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/CredentialsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SessionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed JSON",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "That email and password do not match",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too many failed attempts; this email address is locked",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Revokes the refresh token in the body, or every refresh token this account has when the body is empty. Signing out everywhere is the useful case after a lost phone, which is why an empty body means all of them rather than nothing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "Sign out",
+                "parameters": [
+                    {
+                        "description": "A single token to revoke; omit to revoke all",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/RefreshRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "Signed out"
+                    },
+                    "401": {
+                        "description": "No valid access token",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/sessions/refresh": {
+            "post": {
+                "description": "Returns a new access token and a new refresh token. The presented token is revoked in the same transaction, so a stolen refresh token is good exactly once and the legitimate client's next refresh fails rather than silently sharing a session with whoever took it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Accounts"
+                ],
+                "summary": "Refresh a session",
+                "parameters": [
+                    {
+                        "description": "The refresh token",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/RefreshRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/SessionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed JSON",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unknown, expired or already-used token",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
+        "AccountResponse": {
+            "type": "object",
+            "properties": {
+                "account_id": {
+                    "type": "string",
+                    "example": "7c3f1a2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "driver_id": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string",
+                    "example": "someone@example.com"
+                },
+                "last_login_at": {
+                    "type": "string"
+                }
+            }
+        },
         "AdvisoryResponse": {
             "type": "object",
             "properties": {
@@ -1376,9 +1744,25 @@ const docTemplate = `{
                 }
             }
         },
+        "ChangePasswordRequest": {
+            "type": "object",
+            "properties": {
+                "current_password": {
+                    "type": "string"
+                },
+                "new_password": {
+                    "type": "string"
+                }
+            }
+        },
         "ClientConfigResponse": {
             "type": "object",
             "properties": {
+                "accounts_required": {
+                    "description": "AccountsRequired tells an app whether to put sign-in in front of the\nrest of the product.\n\nA user-experience gate, not a security boundary — and worth being\nprecise about, because the two look alike. Every protected endpoint\nanswers 401 on its own regardless of what this says, so a client that\nignored it, or an attacker who forged it to false, gains nothing but a\nsign-in screen they did not have to look at.\n\nServed rather than compiled in for the same reason the map renderer is:\none deployment, one answer, and the two apps cannot drift apart. The\nalternative — a build-time flag in each app — means a release to change\nit and two chances to get it wrong.",
+                    "type": "boolean",
+                    "example": false
+                },
                 "attribution_required": {
                     "description": "AttributionRequired means the vendor's logo and legal notice must be\nvisible. Non-negotiable in Apple's and Google's terms, so it travels\nwith the renderer rather than being remembered separately.",
                     "type": "boolean",
@@ -1456,6 +1840,20 @@ const docTemplate = `{
                 "longitude": {
                     "type": "number",
                     "example": -79.8933
+                }
+            }
+        },
+        "CredentialsRequest": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "example": "someone@example.com"
+                },
+                "password": {
+                    "description": "Password must be at least twelve characters. Length is the only rule:\ncomposition requirements push people towards predictable substitutions\nand away from the long ordinary phrases that are genuinely hard to guess.",
+                    "type": "string",
+                    "example": "correct horse battery staple"
                 }
             }
         },
@@ -1780,6 +2178,15 @@ const docTemplate = `{
                 }
             }
         },
+        "LinkDriverRequest": {
+            "type": "object",
+            "properties": {
+                "driver_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
         "NearbyCoordinateResponse": {
             "type": "object",
             "properties": {
@@ -1918,6 +2325,14 @@ const docTemplate = `{
                 "pinned": {
                     "type": "integer",
                     "example": 6
+                }
+            }
+        },
+        "RefreshRequest": {
+            "type": "object",
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
                 }
             }
         },
@@ -2363,7 +2778,19 @@ const docTemplate = `{
             }
         }
     },
+    "securityDefinitions": {
+        "BearerAuth": {
+            "description": "An access token as ` + "`" + `Bearer \u003ctoken\u003e` + "`" + `. Two kinds exist and they are not interchangeable: a device token from /auth/token, and an account token from /accounts or /sessions. Each carries an audience, so presenting one where the other is expected is a 401 rather than a confusion.",
+            "type": "apiKey",
+            "name": "Authorization",
+            "in": "header"
+        }
+    },
     "tags": [
+        {
+            "description": "Email and password accounts, over the objection recorded in pkg/auth. An account is not a driver: this is a separate table with a nullable link, so nothing that serves other drivers can reach the table that knows who you are. Passwords are argon2id; refresh tokens are stored only as digests and rotate on every use. No email verification and no password reset yet — both are named gaps, not oversights.",
+            "name": "Accounts"
+        },
         {
             "description": "Device keys, not passwords. The service has no identity to authenticate, so a client proves it holds the private half of a key its phone generated. Switched off by default; see MAPLELANE_AUTH_MODE.",
             "name": "Auth"

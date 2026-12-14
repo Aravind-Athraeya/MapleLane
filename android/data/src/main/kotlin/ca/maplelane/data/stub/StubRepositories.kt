@@ -1,10 +1,12 @@
 package ca.maplelane.data.stub
 
+import ca.maplelane.domain.entities.Account
 import ca.maplelane.domain.entities.CollisionHotspot
 import ca.maplelane.domain.entities.DriveSituation
 import ca.maplelane.domain.entities.Driver
 import ca.maplelane.domain.entities.LanePosition
 import ca.maplelane.domain.entities.NearbyDriver
+import ca.maplelane.domain.repositories.AuthRepository
 import ca.maplelane.domain.repositories.CachedDriver
 import ca.maplelane.domain.repositories.CollisionDataRepository
 import ca.maplelane.domain.repositories.DriveSituationRepository
@@ -12,6 +14,7 @@ import ca.maplelane.domain.repositories.DriveSessionRepository
 import ca.maplelane.domain.repositories.DriverRepository
 import ca.maplelane.domain.repositories.NearbyDriverRepository
 import ca.maplelane.domain.valueobjects.Coordinate
+import ca.maplelane.domain.valueobjects.Credentials
 import ca.maplelane.domain.valueobjects.DrivingHistory
 import ca.maplelane.domain.valueobjects.ExperienceBand
 import ca.maplelane.domain.valueobjects.LicenceClass
@@ -130,6 +133,86 @@ class StubDriveSessionRepository(
     }
 }
 
+/**
+ * An account service that always says yes, unless told to say no.
+ *
+ * Records what it was asked so a test can assert the *absence* of a call —
+ * "a password shorter than twelve characters never reaches the network" is a
+ * claim about something not happening, and the only way to check it is to count.
+ */
+class StubAuthRepository(
+    private val account: Account? = StubData.account,
+    /**
+     * What every call raises. A [ApiClient.Failure.Unauthorized] carrying the
+     * service's own sentence is the interesting one: the screens must show that
+     * wording rather than inventing their own.
+     */
+    private val failure: ApiClient.Failure? = null,
+    /** Whether a stored refresh token is waiting to be spent. */
+    private var hasStoredSession: Boolean = false
+) : AuthRepository {
+
+    /** Every credential this stub was asked to send, in order. */
+    val attempts = mutableListOf<Credentials>()
+
+    /** How many times a refresh was actually attempted. */
+    var refreshCount = 0
+        private set
+
+    var signedOut = false
+        private set
+
+    private var signedIn: Account? = null
+    private val listeners = mutableListOf<() -> Unit>()
+
+    override suspend fun signUp(credentials: Credentials): Account {
+        attempts += credentials
+        failure?.let { throw it }
+        return (account ?: StubData.account).also { signedIn = it }
+    }
+
+    override suspend fun signIn(credentials: Credentials): Account {
+        attempts += credentials
+        failure?.let { throw it }
+        return (account ?: StubData.account).also { signedIn = it }
+    }
+
+    override suspend fun refresh(): Boolean {
+        refreshCount++
+        if (!hasStoredSession || failure != null) {
+            // A refused refresh signs out rather than retrying. Looping here
+            // is the failure mode the real implementation is arranged to
+            // prevent, so the stub must not quietly behave better than it.
+            hasStoredSession = false
+            signOut()
+            return false
+        }
+        signedIn = account ?: StubData.account
+        return true
+    }
+
+    override suspend fun signOut() {
+        signedIn = null
+        signedOut = true
+        listeners.forEach { it() }
+    }
+
+    override suspend fun currentAccount(): Account? = signedIn
+
+    override suspend fun changePassword(currentPassword: String, newPassword: String) {
+        failure?.let { throw it }
+    }
+
+    override suspend fun linkDriver(driverId: String) {
+        failure?.let { throw it }
+        signedIn = signedIn?.copy(driverId = driverId)
+    }
+
+    override fun onSessionEnded(listener: () -> Unit) {
+        listeners += listener
+    }
+}
+
 /** The deployment's choices, fixed. */
 class StubClientConfigRepository(
     private val config: ca.maplelane.domain.valueobjects.ClientConfig =
@@ -166,6 +249,17 @@ object StubData {
             )
         ),
         joinedAtEpochSeconds = 1_765_000_000L
+    )
+
+    /**
+     * An account with no driver attached, which is the state a new sign-up is
+     * in: the two tables are separate and the link is nullable, so "signed in
+     * with no profile" is a normal thing to be rather than an edge case.
+     */
+    val account = Account(
+        id = "00000000-0000-0000-0000-0000000acc07",
+        email = "someone@example.com",
+        driverId = null
     )
 
     fun nearbyDriver(

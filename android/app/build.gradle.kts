@@ -97,6 +97,19 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.6.0")
     implementation("androidx.core:core-ktx:1.10.1")
 
+    // EncryptedSharedPreferences, for the refresh token. Plain
+    // SharedPreferences is a plain-text XML file that a rooted device or an
+    // `adb backup` reads straight off, and a thirty-day credential for
+    // somebody's account does not belong in one.
+    //
+    // alpha06 is the newest release this toolchain can take, and that was
+    // checked rather than assumed: both 1.1.0-alpha07 and 1.1.0 fail this build
+    // with "requires Android Gradle plugin 8.1.1 or higher" and want compileSdk
+    // 34, which AGP 7.4.2 does not support. The only alternative is 1.0.0,
+    // whose Tink is three years older. So: an alpha, knowingly, until this
+    // project moves to AGP 8 — at which point 1.1.0 stable is a one-line change.
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+
     // Google Maps. 18.2.0 and maps-compose 2.11.4 are the last pair that
     // tracks Kotlin 1.8.22 and Compose 1.4.8; newer maps-compose wants a
     // newer Compose compiler than this build uses.

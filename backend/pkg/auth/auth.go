@@ -53,6 +53,11 @@ var subjectKey contextKey
 type Subject struct {
 	// DriverID is the profile this request acts for.
 	DriverID string
+	// AccountID is the email account this request was authenticated as, when
+	// it was authenticated that way. Empty for a device-key caller, and
+	// deliberately not interchangeable with DriverID: an account may have no
+	// driver profile, and a driver profile need never have an account.
+	AccountID string
 	// Verified is true when a signature actually proved it. False in `off`
 	// mode, where the subject is taken on trust from the request itself.
 	Verified bool

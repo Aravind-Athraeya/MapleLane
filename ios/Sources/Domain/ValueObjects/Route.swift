@@ -169,14 +169,34 @@ public struct ClientConfig: Equatable {
     /// True when routes are straight lines rather than roads, so the screen
     /// can say so instead of presenting geometry as directions.
     public let routesAreApproximate: Bool
+    /// Whether to put sign-in in front of the product.
+    ///
+    /// A user-experience gate, not a security boundary. Every protected
+    /// endpoint answers 401 on its own whatever this says, so a client that
+    /// ignored it would gain nothing but a screen it did not have to look at.
+    /// It is served rather than compiled in so this app and the Android one
+    /// cannot disagree about a single deployment — which they did, briefly,
+    /// when each decided for itself.
+    public let accountsRequired: Bool
 
-    public init(mapRenderer: MapRenderer, routingProvider: String, routesAreApproximate: Bool) {
+    public init(
+        mapRenderer: MapRenderer, routingProvider: String,
+        routesAreApproximate: Bool, accountsRequired: Bool = false
+    ) {
         self.mapRenderer = mapRenderer
         self.routingProvider = routingProvider
         self.routesAreApproximate = routesAreApproximate
+        self.accountsRequired = accountsRequired
     }
 
     /// Used before the service answers, and if it never does.
+    /// Used before the service answers, and if it never does.
+    ///
+    /// `accountsRequired` is false here deliberately: a service this app
+    /// cannot reach cannot issue a token either, so a sign-in wall would be
+    /// a door with nothing behind it. The offline app the other screens
+    /// already know how to be is the better failure.
     public static let fallback = ClientConfig(
-        mapRenderer: .schematic, routingProvider: "local", routesAreApproximate: true)
+        mapRenderer: .schematic, routingProvider: "local",
+        routesAreApproximate: true, accountsRequired: false)
 }
