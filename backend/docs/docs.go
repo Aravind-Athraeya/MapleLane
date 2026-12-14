@@ -972,6 +972,80 @@ const docTemplate = `{
                 }
             }
         },
+        "/routes": {
+            "get": {
+                "description": "Returns driving routes from one point to another, each annotated with the collision hotspots it passes and **the time you would reach them**. A junction you pass at 06:00 is a different proposition from the same junction at 17:00, and no map app knows the difference because none holds the hourly distribution. Routes come back least risky first, with the fastest still offered. Without a Maps key the geometry is a labelled straight-line estimate so the rest of the feature still works.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Routing"
+                ],
+                "summary": "Plan a route",
+                "parameters": [
+                    {
+                        "type": "number",
+                        "description": "Start latitude",
+                        "name": "from_lat",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "description": "Start longitude",
+                        "name": "from_lon",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "description": "Destination latitude",
+                        "name": "to_lat",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "description": "Destination longitude",
+                        "name": "to_lon",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "RFC3339 departure time. Defaults to now.",
+                        "name": "depart_at",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/RoutesResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Missing or bad coordinates",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No route between those points",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "The routing provider failed",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/score-preview": {
             "post": {
                 "description": "Computes the road score, band and breakdown for a driving history without creating or modifying a driver. Lets a client show a live score as the form is filled in while keeping the scoring model entirely server-side.",
@@ -1259,6 +1333,57 @@ const docTemplate = `{
                     "description": "Message is a human sentence. Safe to show a driver.",
                     "type": "string",
                     "example": "a G1 licence expires after 5 years"
+                }
+            }
+        },
+        "HazardResponse": {
+            "type": "object",
+            "properties": {
+                "arrival_at": {
+                    "description": "ArrivalAt is when you would be there.",
+                    "type": "string"
+                },
+                "coordinate": {
+                    "$ref": "#/definitions/RouteCoordinateResponse"
+                },
+                "distance_along_route_metres": {
+                    "description": "DistanceAlongRouteMetres is how far into the drive this is.",
+                    "type": "number",
+                    "example": 5400
+                },
+                "in_peak_window": {
+                    "description": "InPeakWindow is the point of the whole feature: whether you arrive\nduring the two hours this junction is at its worst.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "is_placeholder": {
+                    "type": "boolean",
+                    "example": true
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Upper James St \u0026 Rymal Rd W"
+                },
+                "peak_window_label": {
+                    "type": "string",
+                    "example": "16:00-18:00"
+                },
+                "severity": {
+                    "type": "string",
+                    "enum": [
+                        "low",
+                        "moderate",
+                        "high"
+                    ],
+                    "example": "high"
+                },
+                "severity_display_name": {
+                    "type": "string",
+                    "example": "Hotspot"
+                },
+                "total_collisions": {
+                    "type": "integer",
+                    "example": 48
                 }
             }
         },
@@ -1601,6 +1726,80 @@ const docTemplate = `{
                 }
             }
         },
+        "RouteCoordinateResponse": {
+            "type": "object",
+            "properties": {
+                "latitude": {
+                    "type": "number"
+                },
+                "longitude": {
+                    "type": "number"
+                }
+            }
+        },
+        "RouteResponse": {
+            "type": "object",
+            "properties": {
+                "distance_metres": {
+                    "type": "number",
+                    "example": 14200
+                },
+                "duration_seconds": {
+                    "type": "integer",
+                    "example": 1320
+                },
+                "hazards": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/HazardResponse"
+                    }
+                },
+                "high_severity_count": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "peak_window_count": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "polyline": {
+                    "type": "string"
+                },
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StepResponse"
+                    }
+                },
+                "summary": {
+                    "type": "string",
+                    "example": "via Upper James St"
+                }
+            }
+        },
+        "RoutesResponse": {
+            "type": "object",
+            "properties": {
+                "depart_at": {
+                    "type": "string"
+                },
+                "is_approximate": {
+                    "description": "IsApproximate is true when no Maps key is configured and the geometry\nis a straight-line estimate. A client must not present an approximate\nroute as turn-by-turn directions.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "provider": {
+                    "type": "string",
+                    "example": "straight-line estimates (no Maps key configured)"
+                },
+                "routes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/RouteResponse"
+                    }
+                }
+            }
+        },
         "ScoreResponse": {
             "type": "object",
             "properties": {
@@ -1764,6 +1963,29 @@ const docTemplate = `{
                 }
             }
         },
+        "StepResponse": {
+            "type": "object",
+            "properties": {
+                "distance_metres": {
+                    "type": "number",
+                    "example": 400
+                },
+                "duration_seconds": {
+                    "type": "integer",
+                    "example": 45
+                },
+                "end": {
+                    "$ref": "#/definitions/RouteCoordinateResponse"
+                },
+                "instruction": {
+                    "type": "string",
+                    "example": "Turn right onto Rymal Rd W"
+                },
+                "start": {
+                    "$ref": "#/definitions/RouteCoordinateResponse"
+                }
+            }
+        },
         "TokenRequest": {
             "type": "object",
             "properties": {
@@ -1896,6 +2118,10 @@ const docTemplate = `{
         {
             "description": "The glanceable screen. One call, one answer, including which advisory wins.",
             "name": "Drive"
+        },
+        {
+            "description": "Directions, scored against collision history for the hour you would actually be there. The Maps key stays on the server; without one, routes are labelled straight-line estimates so the rest of the feature still works.",
+            "name": "Routing"
         },
         {
             "description": "The rolling window of encrypted dash cam video. The service stores ciphertext it cannot watch, and a drive that stops uploading without ending has its window frozen — a destroyed phone cannot ask for its own footage to be saved.",

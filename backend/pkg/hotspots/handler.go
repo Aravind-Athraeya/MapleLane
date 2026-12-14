@@ -36,11 +36,11 @@ type HotspotResponse struct {
 	TotalCollisions   int                `json:"total_collisions" example:"48"`
 	RearEndCollisions int                `json:"rear_end_collisions" example:"32"`
 	// CollisionsByHour holds 24 buckets, index 0 is midnight.
-	CollisionsByHour  []int              `json:"collisions_by_hour"`
-	CollisionsPerYear float64            `json:"collisions_per_year" example:"16"`
-	RearEndShare      float64            `json:"rear_end_share" example:"0.6666666666666666"`
-	Severity          string             `json:"severity" example:"high" enums:"low,moderate,high"`
-	SeverityDisplay   string             `json:"severity_display_name" example:"Hotspot"`
+	CollisionsByHour  []int               `json:"collisions_by_hour"`
+	CollisionsPerYear float64             `json:"collisions_per_year" example:"16"`
+	RearEndShare      float64             `json:"rear_end_share" example:"0.6666666666666666"`
+	Severity          string              `json:"severity" example:"high" enums:"low,moderate,high"`
+	SeverityDisplay   string              `json:"severity_display_name" example:"Hotspot"`
 	PeakWindow        *PeakWindowResponse `json:"peak_window,omitempty"`
 	// IsPlaceholder is true while the figures are invented. Every screen
 	// showing a number from this service must say so while this is true.

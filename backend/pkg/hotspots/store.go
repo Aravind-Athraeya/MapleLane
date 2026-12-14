@@ -124,3 +124,23 @@ func sortByDanger(hotspots []Hotspot) {
 		hotspots[i] = Hotspot{CollisionHotspot: h, IsPlaceholder: placeholderByID[h.ID]}
 	}
 }
+
+// NearDomain returns the plain domain values, dropping the provenance flags.
+//
+// For callers that only need the collision history itself — route scoring,
+// for instance — so they need not import this package's wrapper type just to
+// unwrap it immediately.
+func (s *Store) NearDomain(
+	ctx context.Context, coordinate domain.Coordinate, radiusMetres float64,
+) ([]domain.CollisionHotspot, error) {
+	near, err := s.Near(ctx, coordinate, radiusMetres)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]domain.CollisionHotspot, 0, len(near))
+	for _, hotspot := range near {
+		out = append(out, hotspot.CollisionHotspot)
+	}
+	return out, nil
+}
