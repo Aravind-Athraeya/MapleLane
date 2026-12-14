@@ -34,3 +34,6 @@ backend/.env
 
 # Design canvas working folder (published as an Artifact, not source)
 .mlcanvas/
+
+# Footage written by MAPLELANE_STORAGE_MODE=local
+backend/var/

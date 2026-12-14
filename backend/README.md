@@ -95,6 +95,53 @@ drawn from live values rather than constants compiled into an app. The
 boundaries are provisional; an app that hardcodes them is wrong the day after
 they change and stays wrong until everyone updates.
 
+## Footage storage: two modes
+
+Footage blobs go to local disk by default, and to S3 when there is an account
+to put them in. One interface, two drivers, chosen by config.
+
+```bash
+# the default — nothing to configure, nothing to pay for
+MAPLELANE_STORAGE_MODE=local
+MAPLELANE_STORAGE_LOCAL_PATH=var/footage   # inside this folder, gitignored
+
+# when there is an AWS account
+MAPLELANE_STORAGE_MODE=s3
+MAPLELANE_S3_BUCKET=maplelane-footage
+MAPLELANE_S3_REGION=ca-central-1
+```
+
+Three things worth knowing:
+
+- **Every blob is ciphertext.** The phone seals each segment before upload, so
+  neither driver can read what it holds and neither needs to. That is why the
+  swap is a config change rather than a privacy decision — the store is a dumb
+  shelf either way.
+- **An unknown mode refuses to start.** A typo that quietly wrote development
+  footage to a production bucket, or the other way round, is worth failing
+  over. `blob`, `S3`, `aws` and `disk` are all rejected by name.
+- **AWS credentials are not read from this service's settings.** They come
+  from the standard chain — environment, `~/.aws/credentials`, instance role —
+  because a service that invents its own credential mechanism is one that ends
+  up with keys in a `.env` file somebody commits.
+
+The local driver is a real implementation, not a stub: atomic writes so a
+dropped upload cannot leave a half-written file that later reads as valid
+footage, prefix listing, empty-directory pruning, and `0700`/`0600` modes
+because a directory listing alone says who drove and when.
+
+`MAPLELANE_S3_ENDPOINT` points the S3 driver at MinIO or LocalStack and
+switches on path-style addressing, which those servers need.
+
+The storage tests are written against the interface, so the day there is a
+bucket the S3 driver is covered by exactly the same cases:
+
+```bash
+MAPLELANE_S3_TEST_BUCKET=maplelane-test go test ./pkg/storage/
+```
+
+Without that variable the S3 case skips, so `make test` stays offline and free.
+
 ## Authentication
 
 Switched **off** by default, and wired through every route so it can be

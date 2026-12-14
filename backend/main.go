@@ -28,6 +28,7 @@ import (
 	"maplelane/pkg/httpx"
 	"maplelane/pkg/nearby"
 	"maplelane/pkg/sessions"
+	"maplelane/pkg/storage"
 )
 
 // @title           Maple Lane API
@@ -101,6 +102,20 @@ func main() {
 		log.Printf("maplelane: auth is OFF — every request is taken on trust. " +
 			"Set MAPLELANE_AUTH_MODE=required before this is reachable off localhost.")
 	}
+
+	// Footage storage. Local disk by default so a clone of this repository
+	// runs with no AWS account; MAPLELANE_STORAGE_MODE=s3 swaps the driver
+	// and nothing above pkg/storage changes.
+	storageConfig, err := storage.ConfigFromEnv()
+	if err != nil {
+		log.Fatalf("maplelane: %v", err)
+	}
+	footage, err := storage.Open(storageConfig)
+	if err != nil {
+		log.Fatalf("maplelane: storage: %v", err)
+	}
+	log.Printf("maplelane: footage -> %s", footage.Describe())
+	_ = footage // wired to the footage endpoints in the next change
 
 	router := chi.NewRouter()
 	router.Use(requestLogger)
