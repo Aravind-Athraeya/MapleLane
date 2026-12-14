@@ -137,23 +137,46 @@ func (s *Store) Broadcast(ctx context.Context, position domain.Position) error {
 // the same statement. Ending twice is not an error: an app that retries a
 // failed end should not be told it has done something wrong.
 func (s *Store) End(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM drive_sessions WHERE id = $1`, id)
+	// Marked ended rather than deleted, because the difference between "the
+	// driver parked" and "the phone stopped" is the whole dead man's switch.
+	// A deleted row looks identical to a crashed one, and the rolling delete
+	// would erase the collision on schedule.
+	//
+	// The row and its footage are swept once the pinned window expires.
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE drive_sessions SET ended_at = now(), expires_at = now() WHERE id = $1`, id)
 	if err != nil {
 		return fmt.Errorf("end drive session: %w", err)
 	}
+
+	// Footage is deliberately NOT deleted here.
+	//
+	// This package has no access to object storage, so deleting the rows
+	// would strand every blob on disk — referenced by nothing, found by no
+	// query, invisible until a disk fills. footage.Sweep owns that deletion
+	// because it is the only thing that can remove the bytes and the row
+	// together. Marking the drive ended is this package's whole job.
 	return nil
 }
 
-// Sweep deletes sessions and positions that have expired.
+// Sweep removes expired sessions that hold no pinned footage.
 //
-// Expiry is already enforced on read, so this is housekeeping rather than a
-// guarantee — it stops the table growing, and it means an expired position
-// does not linger on disk once it can no longer be served.
+// The NOT EXISTS is load-bearing. footage_segments cascades from
+// drive_sessions, so an unconditional "delete expired sessions" would take
+// the frozen window with it — deleting the collision footage the dead man's
+// switch had just saved, which is precisely the bug the switch exists to
+// prevent. A session whose window is pinned outlives its own expiry until
+// that footage ages out.
 func (s *Store) Sweep(ctx context.Context) (int64, error) {
-	result, err := s.db.ExecContext(ctx,
-		`DELETE FROM drive_sessions WHERE expires_at <= now()`)
+	result, err := s.db.ExecContext(ctx, `
+		DELETE FROM drive_sessions s
+		 WHERE s.expires_at <= now()
+		   AND NOT EXISTS (
+		       SELECT 1 FROM footage_segments f
+		        WHERE f.session_id = s.id AND f.pinned = TRUE
+		   )`)
 	if err != nil {
-		return 0, fmt.Errorf("sweep drive sessions: %w", err)
+		return 0, fmt.Errorf("sweep finished sessions: %w", err)
 	}
 	return result.RowsAffected()
 }

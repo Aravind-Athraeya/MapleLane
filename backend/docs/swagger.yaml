@@ -390,6 +390,28 @@ definitions:
         example: 16
         type: integer
     type: object
+  PinRequest:
+    properties:
+      reason:
+        description: |-
+          Reason is why. "driver" is somebody tapping Keep; "impact" is a
+          hard-braking trigger the phone detected.
+        enum:
+        - driver
+        - impact
+        example: impact
+        type: string
+    type: object
+  PinResponse:
+    properties:
+      kept_for_hours:
+        description: KeptForHours is how long frozen footage survives.
+        example: 72
+        type: integer
+      pinned:
+        example: 6
+        type: integer
+    type: object
   RegisterKeyRequest:
     properties:
       driver_id:
@@ -456,6 +478,35 @@ definitions:
         type: boolean
       years_cap:
         example: 10
+        type: integer
+    type: object
+  SegmentResponse:
+    properties:
+      id:
+        type: string
+      kind:
+        enum:
+        - road
+        - cabin
+        example: road
+        type: string
+      pin_reason:
+        enum:
+        - driver
+        - silence
+        - impact
+        example: silence
+        type: string
+      pinned:
+        example: false
+        type: boolean
+      recorded_at:
+        type: string
+      sequence:
+        example: 7
+        type: integer
+      size_bytes:
+        example: 58720256
         type: integer
     type: object
   SessionResponse:
@@ -554,6 +605,25 @@ definitions:
         - red
         example: silver
         type: string
+    type: object
+  WindowResponse:
+    properties:
+      segment_seconds:
+        description: SegmentSeconds is how much one blob should cover.
+        example: 300
+        type: integer
+      segments:
+        items:
+          $ref: '#/definitions/SegmentResponse'
+        type: array
+      total_bytes:
+        type: integer
+      window_seconds:
+        description: |-
+          WindowSeconds is how much driving is retained per camera, so a client
+          knows the shape of the window without hardcoding it.
+        example: 900
+        type: integer
     type: object
 host: localhost:8080
 info:
@@ -768,6 +838,122 @@ paths:
       summary: Get a drive session
       tags:
       - Drive Sessions
+  /drive-sessions/{id}/footage:
+    get:
+      description: Returns the segments currently retained for a drive, newest first,
+        with the window shape so a client need not hardcode it. Sizes only — the bytes
+        come from GET /footage/{id}.
+      parameters:
+      - description: Drive session ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/WindowResponse'
+        "404":
+          description: No such drive session
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: List a drive's footage
+      tags:
+      - Footage
+  /drive-sessions/{id}/footage/{sequence}:
+    put:
+      consumes:
+      - application/octet-stream
+      description: 'Stores one encrypted segment of the rolling window. The body is
+        raw ciphertext — the phone seals it before upload and keeps the key in its
+        secure element, so the service stores footage it is permanently unable to
+        watch. Uploading also acts as the drive''s heartbeat: a drive that stops uploading
+        without ending is treated as a collision and has its window frozen.'
+      parameters:
+      - description: Drive session ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Monotonic segment number
+        in: path
+        name: sequence
+        required: true
+        type: integer
+      - default: road
+        description: Which camera
+        enum:
+        - road
+        - cabin
+        in: query
+        name: kind
+        type: string
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/SegmentResponse'
+        "400":
+          description: Bad sequence, kind or empty body
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "404":
+          description: No such drive session
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "410":
+          description: The drive session has ended
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+        "413":
+          description: Segment too large
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Upload a footage segment
+      tags:
+      - Footage
+  /drive-sessions/{id}/footage/pin:
+    post:
+      consumes:
+      - application/json
+      description: Freezes everything currently retained for a drive so the rolling
+        delete leaves it alone, for 72 hours. This is the driver tapping Keep, or
+        the phone reporting a hard-braking trigger. The service also freezes a window
+        on its own when a drive stops uploading without ending — a destroyed phone
+        cannot ask.
+      parameters:
+      - description: Drive session ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Why
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/PinRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/PinResponse'
+        "404":
+          description: No such drive session
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Keep this drive's footage
+      tags:
+      - Footage
   /drive-sessions/{id}/position:
     put:
       consumes:
@@ -989,6 +1175,32 @@ paths:
       summary: Update a driver's history
       tags:
       - Drivers
+  /footage/{id}:
+    get:
+      description: Streams the raw ciphertext of one segment. It is useless without
+        the key, which never left the phone that recorded it — decryption and export
+        to a playable file happen on the device.
+      parameters:
+      - description: Segment ID
+        format: uuid
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: No such segment
+          schema:
+            $ref: '#/definitions/ErrorResponse'
+      summary: Download a footage segment
+      tags:
+      - Footage
   /healthz:
     get:
       description: Reports whether the service is up and whether it can reach its
@@ -1189,5 +1401,9 @@ tags:
 - description: The glanceable screen. One call, one answer, including which advisory
     wins.
   name: Drive
+- description: The rolling window of encrypted dash cam video. The service stores
+    ciphertext it cannot watch, and a drive that stops uploading without ending has
+    its window frozen — a destroyed phone cannot ask for its own footage to be saved.
+  name: Footage
 - description: Health and version.
   name: Meta

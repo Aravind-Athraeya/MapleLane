@@ -24,6 +24,7 @@ import (
 	"maplelane/pkg/db"
 	"maplelane/pkg/drive"
 	"maplelane/pkg/drivers"
+	"maplelane/pkg/footage"
 	"maplelane/pkg/hotspots"
 	"maplelane/pkg/httpx"
 	"maplelane/pkg/nearby"
@@ -70,6 +71,9 @@ import (
 // @tag.name         Drive
 // @tag.description  The glanceable screen. One call, one answer, including which advisory wins.
 
+// @tag.name         Footage
+// @tag.description  The rolling window of encrypted dash cam video. The service stores ciphertext it cannot watch, and a drive that stops uploading without ending has its window frozen — a destroyed phone cannot ask for its own footage to be saved.
+
 // @tag.name         Meta
 // @tag.description  Health and version.
 func main() {
@@ -110,12 +114,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("maplelane: %v", err)
 	}
-	footage, err := storage.Open(storageConfig)
+	blobs, err := storage.Open(storageConfig)
 	if err != nil {
 		log.Fatalf("maplelane: storage: %v", err)
 	}
-	log.Printf("maplelane: footage -> %s", footage.Describe())
-	_ = footage // wired to the footage endpoints in the next change
+	log.Printf("maplelane: footage -> %s", blobs.Describe())
 
 	router := chi.NewRouter()
 	router.Use(requestLogger)
@@ -149,6 +152,7 @@ func main() {
 			nearby.RegisterRoutes(r, database)
 			sessions.RegisterRoutes(r, database)
 			drive.RegisterRoutes(r, database)
+			footage.RegisterRoutes(r, database, blobs, sessions.NewStore(database))
 		})
 	})
 
@@ -158,6 +162,33 @@ func main() {
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+
+	// Retention. Everything that deletes footage runs here, on a timer,
+	// rather than in a request: a driver's upload should not be slowed by
+	// somebody else's expiry, and the dead man's switch has to fire for a
+	// phone that is making no requests at all.
+	sweeper := time.NewTicker(SweepInterval)
+	defer sweeper.Stop()
+	go func() {
+		footageStore := footage.NewStore(database, blobs)
+		sessionStore := sessions.NewStore(database)
+		for range sweeper.C {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			result, err := footageStore.Sweep(ctx, time.Now())
+			if err != nil {
+				log.Printf("sweep: footage: %v", err)
+			} else if result.Frozen+result.CabinDropped+result.PinsExpired+result.Orphaned > 0 {
+				log.Printf("sweep: froze %d, dropped %d cabin, expired %d pins, reclaimed %d",
+					result.Frozen, result.CabinDropped, result.PinsExpired, result.Orphaned)
+			}
+			// Sessions last: footage deletes the blobs, and only then is it
+			// safe to remove the rows that point at them.
+			if _, err := sessionStore.Sweep(ctx); err != nil {
+				log.Printf("sweep: sessions: %v", err)
+			}
+			cancel()
+		}
+	}()
 
 	// Graceful shutdown, so an in-flight request is not cut off by a Ctrl-C
 	// during development.
@@ -181,6 +212,13 @@ func main() {
 		log.Printf("maplelane: shutdown: %v", err)
 	}
 }
+
+// SweepInterval is how often retention runs.
+//
+// Comfortably shorter than DeadMansInterval, so a drive that goes silent is
+// noticed and frozen well before the rolling window would have deleted the
+// collision.
+const SweepInterval = 30 * time.Second
 
 // HealthResponse reports whether the service can serve.
 type HealthResponse struct {

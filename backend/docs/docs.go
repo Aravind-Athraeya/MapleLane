@@ -290,6 +290,164 @@ const docTemplate = `{
                 }
             }
         },
+        "/drive-sessions/{id}/footage": {
+            "get": {
+                "description": "Returns the segments currently retained for a drive, newest first, with the window shape so a client need not hardcode it. Sizes only — the bytes come from GET /footage/{id}.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Footage"
+                ],
+                "summary": "List a drive's footage",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Drive session ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/WindowResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such drive session",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/drive-sessions/{id}/footage/pin": {
+            "post": {
+                "description": "Freezes everything currently retained for a drive so the rolling delete leaves it alone, for 72 hours. This is the driver tapping Keep, or the phone reporting a hard-braking trigger. The service also freezes a window on its own when a drive stops uploading without ending — a destroyed phone cannot ask.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Footage"
+                ],
+                "summary": "Keep this drive's footage",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Drive session ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Why",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/PinRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/PinResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such drive session",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/drive-sessions/{id}/footage/{sequence}": {
+            "put": {
+                "description": "Stores one encrypted segment of the rolling window. The body is raw ciphertext — the phone seals it before upload and keeps the key in its secure element, so the service stores footage it is permanently unable to watch. Uploading also acts as the drive's heartbeat: a drive that stops uploading without ending is treated as a collision and has its window frozen.",
+                "consumes": [
+                    "application/octet-stream"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Footage"
+                ],
+                "summary": "Upload a footage segment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Drive session ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Monotonic segment number",
+                        "name": "sequence",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "road",
+                            "cabin"
+                        ],
+                        "type": "string",
+                        "default": "road",
+                        "description": "Which camera",
+                        "name": "kind",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/SegmentResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad sequence, kind or empty body",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such drive session",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "The drive session has ended",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Segment too large",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/drive-sessions/{id}/position": {
             "put": {
                 "description": "Records where this drive session currently is. There is one row per session and it is overwritten, so the service holds a present position and never a trail — \"only while moving\" as a storage shape rather than a promise. A position goes stale after position_ttl_seconds and stops being served.",
@@ -593,6 +751,42 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/footage/{id}": {
+            "get": {
+                "description": "Streams the raw ciphertext of one segment. It is useless without the key, which never left the phone that recorded it — decryption and export to a playable file happen on the device.",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Footage"
+                ],
+                "summary": "Download a footage segment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Segment ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "No such segment",
                         "schema": {
                             "$ref": "#/definitions/ErrorResponse"
                         }
@@ -1365,6 +1559,34 @@ const docTemplate = `{
                 }
             }
         },
+        "PinRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "description": "Reason is why. \"driver\" is somebody tapping Keep; \"impact\" is a\nhard-braking trigger the phone detected.",
+                    "type": "string",
+                    "enum": [
+                        "driver",
+                        "impact"
+                    ],
+                    "example": "impact"
+                }
+            }
+        },
+        "PinResponse": {
+            "type": "object",
+            "properties": {
+                "kept_for_hours": {
+                    "description": "KeptForHours is how long frozen footage survives.",
+                    "type": "integer",
+                    "example": 72
+                },
+                "pinned": {
+                    "type": "integer",
+                    "example": 6
+                }
+            }
+        },
         "RegisterKeyRequest": {
             "type": "object",
             "properties": {
@@ -1455,6 +1677,46 @@ const docTemplate = `{
                 "years_cap": {
                     "type": "integer",
                     "example": 10
+                }
+            }
+        },
+        "SegmentResponse": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "road",
+                        "cabin"
+                    ],
+                    "example": "road"
+                },
+                "pin_reason": {
+                    "type": "string",
+                    "enum": [
+                        "driver",
+                        "silence",
+                        "impact"
+                    ],
+                    "example": "silence"
+                },
+                "pinned": {
+                    "type": "boolean",
+                    "example": false
+                },
+                "recorded_at": {
+                    "type": "string"
+                },
+                "sequence": {
+                    "type": "integer",
+                    "example": 7
+                },
+                "size_bytes": {
+                    "type": "integer",
+                    "example": 58720256
                 }
             }
         },
@@ -1584,6 +1846,30 @@ const docTemplate = `{
                     "example": "silver"
                 }
             }
+        },
+        "WindowResponse": {
+            "type": "object",
+            "properties": {
+                "segment_seconds": {
+                    "description": "SegmentSeconds is how much one blob should cover.",
+                    "type": "integer",
+                    "example": 300
+                },
+                "segments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SegmentResponse"
+                    }
+                },
+                "total_bytes": {
+                    "type": "integer"
+                },
+                "window_seconds": {
+                    "description": "WindowSeconds is how much driving is retained per camera, so a client\nknows the shape of the window without hardcoding it.",
+                    "type": "integer",
+                    "example": 900
+                }
+            }
         }
     },
     "tags": [
@@ -1610,6 +1896,10 @@ const docTemplate = `{
         {
             "description": "The glanceable screen. One call, one answer, including which advisory wins.",
             "name": "Drive"
+        },
+        {
+            "description": "The rolling window of encrypted dash cam video. The service stores ciphertext it cannot watch, and a drive that stops uploading without ending has its window frozen — a destroyed phone cannot ask for its own footage to be saved.",
+            "name": "Footage"
         },
         {
             "description": "Health and version.",
