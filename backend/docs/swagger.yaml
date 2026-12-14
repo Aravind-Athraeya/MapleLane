@@ -87,6 +87,57 @@ definitions:
       nonce:
         type: string
     type: object
+  ClientConfigResponse:
+    properties:
+      attribution_required:
+        description: |-
+          AttributionRequired means the vendor's logo and legal notice must be
+          visible. Non-negotiable in Apple's and Google's terms, so it travels
+          with the renderer rather than being remembered separately.
+        example: false
+        type: boolean
+      map_renderer:
+        description: |-
+          MapRenderer is which map to draw: "apple" (MapKit — free and keyless,
+          iOS only), "google" (billable per map load, both platforms) or
+          "schematic" (the app's own Canvas drawing, no vendor at all).
+
+          A client that does not recognise the value falls back to schematic,
+          which always works. That is why this is a string rather than an enum
+          the apps must be rebuilt to extend.
+        enum:
+        - apple
+        - google
+        - schematic
+        example: schematic
+        type: string
+      routes_are_approximate:
+        description: |-
+          RoutesAreApproximate is the honest flag. True for the local provider,
+          which draws a straight line between two points and knows nothing
+          about roads.
+        example: true
+        type: boolean
+      routing_provider:
+        description: |-
+          RoutingProvider says where routes come from, so a client can label a
+          straight line as approximate instead of presenting it as directions.
+        enum:
+        - local
+        - google
+        example: local
+        type: string
+      signal_range_metres:
+        description: |-
+          SignalRangeMetres and SignalTTLSeconds let the walkie-talkie UI match
+          the service instead of hardcoding the same two numbers in three
+          languages.
+        example: 150
+        type: number
+      signal_ttl_seconds:
+        example: 30
+        type: integer
+    type: object
   ContributionResponse:
     properties:
       fraction:
@@ -926,6 +977,24 @@ paths:
       summary: Exchange a signed challenge for a token
       tags:
       - Auth
+  /client-config:
+    get:
+      description: 'The deployment-time decisions the apps need: which map to draw,
+        where routes come from and whether they are approximate, and the walkie-talkie''s
+        range and expiry. Served rather than compiled in so switching map vendor —
+        or turning a straight-line router into a real one — is a restart rather than
+        two app-store releases. Carries no secret: the Maps key stays server-side,
+        which is the point of routing through this service.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/ClientConfigResponse'
+      summary: Client configuration
+      tags:
+      - Meta
   /drive-sessions:
     post:
       consumes:

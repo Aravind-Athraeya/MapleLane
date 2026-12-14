@@ -1,0 +1,38 @@
+# Production.
+#
+# Every value that costs money or protects a driver is explicit here rather
+# than inherited, so this file can be read as the answer to "what is live".
+
+server:
+  port: "8080"
+  read_timeout: 30s
+  write_timeout: 60s
+
+db:
+  sslmode: require
+
+auth:
+  # Not optional. Config.Validate refuses to start a production service with
+  # auth.mode=off, so this cannot be weakened by editing one line.
+  mode: required
+  token_ttl: 1h
+
+storage:
+  mode: s3
+
+s3:
+  region: ca-central-1
+
+routing:
+  mode: google
+  region: ca
+
+maps:
+  renderer: google
+  attribution_required: true
+
+retention:
+  # Unchanged from the base, and stated anyway: this interval is what keeps
+  # a crashed drive's footage from being swept before it is pinned, and it
+  # should not be edited without reading pkg/domain/footage.go.
+  sweep_interval: 30s

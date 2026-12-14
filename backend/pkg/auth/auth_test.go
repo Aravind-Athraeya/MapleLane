@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -15,27 +16,20 @@ import (
 
 var testKey = []byte("a-test-signing-key-at-least-32-bytes-long")
 
-func TestModeDefaultsToOff(t *testing.T) {
-	t.Setenv("MAPLELANE_AUTH_MODE", "")
-	if got := ModeFromEnv(); got != ModeOff {
-		t.Errorf("mode = %q, want off", got)
-	}
-}
-
-// A typo in deployment config must not silently disable authentication.
-func TestAnUnrecognisedModeFailsClosed(t *testing.T) {
-	for _, value := range []string{"on", "true", "enabled", "requried", "OFF "} {
-		t.Setenv("MAPLELANE_AUTH_MODE", value)
-		if got := ModeFromEnv(); got != ModeRequired {
-			t.Errorf("mode %q = %q, want required — a typo must fail closed", value, got)
+// Only the two exact words are a mode. Everything else is invalid, and
+// pkg/config turns invalid into a refusal to start — see
+// TestATypoFailsClosed there, which is where this rule is now enforced.
+func TestOnlyTheExactWordsAreModes(t *testing.T) {
+	for _, value := range []string{"off", "required"} {
+		if !Mode(value).Valid() {
+			t.Errorf("%q should be a valid mode", value)
 		}
 	}
-}
-
-func TestModeOffIsOnlyTheExactWord(t *testing.T) {
-	t.Setenv("MAPLELANE_AUTH_MODE", "off")
-	if got := ModeFromEnv(); got != ModeOff {
-		t.Errorf("mode = %q, want off", got)
+	for _, value := range []string{"on", "true", "enabled", "requried", "OFF ", "Off", ""} {
+		if Mode(value).Valid() {
+			t.Errorf("%q must not be accepted as a mode — a typo must not reach the router",
+				value)
+		}
 	}
 }
 
@@ -116,13 +110,16 @@ func TestMalformedTokensAreRefused(t *testing.T) {
 }
 
 func TestShortSecretsAreRefused(t *testing.T) {
-	t.Setenv("MAPLELANE_AUTH_SECRET", "too-short")
-	if _, err := NewSigner(); err == nil {
+	if _, err := NewSignerWithSecret("too-short"); err == nil {
 		t.Error("a 9-byte signing secret was accepted")
 	}
 
-	t.Setenv("MAPLELANE_AUTH_SECRET", "")
-	if _, err := NewSigner(); err != ErrNoSigningKey {
+	if _, err := NewSignerWithSecret(""); err != ErrNoSigningKey {
+		t.Errorf("err = %v, want ErrNoSigningKey", err)
+	}
+
+	// Whitespace is not a secret, however long it is.
+	if _, err := NewSignerWithSecret(strings.Repeat(" ", 64)); err != ErrNoSigningKey {
 		t.Errorf("err = %v, want ErrNoSigningKey", err)
 	}
 }

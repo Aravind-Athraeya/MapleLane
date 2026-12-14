@@ -268,69 +268,10 @@ func TestLocalStoreKeepsFootagePrivateOnDisk(t *testing.T) {
 	}
 }
 
-// MARK: configuration
-
-func TestStorageDefaultsToLocal(t *testing.T) {
-	t.Setenv("MAPLELANE_STORAGE_MODE", "")
-	cfg, err := ConfigFromEnv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Mode != ModeLocal {
-		t.Errorf("mode = %q, want local", cfg.Mode)
-	}
-	if cfg.LocalPath != DefaultLocalPath {
-		t.Errorf("local path = %q, want %q", cfg.LocalPath, DefaultLocalPath)
-	}
-}
-
-// A typo that quietly wrote development footage to a production bucket, or
-// the other way round, is worth refusing to start over.
-func TestAnUnknownStorageModeRefusesToStart(t *testing.T) {
-	for _, mode := range []string{"s3 ", "S3", "aws", "blob", "localhost", "disk"} {
-		t.Setenv("MAPLELANE_STORAGE_MODE", mode)
-		if _, err := ConfigFromEnv(); !errors.Is(err, ErrNotStarted) {
-			t.Errorf("mode %q was accepted", mode)
-		}
-	}
-}
-
-func TestS3ModeNeedsABucket(t *testing.T) {
-	t.Setenv("MAPLELANE_STORAGE_MODE", "s3")
-	t.Setenv("MAPLELANE_S3_BUCKET", "")
-	if _, err := ConfigFromEnv(); !errors.Is(err, ErrNotStarted) {
-		t.Error("s3 mode started without a bucket")
-	}
-
-	t.Setenv("MAPLELANE_S3_BUCKET", "maplelane-footage")
-	cfg, err := ConfigFromEnv()
-	if err != nil {
-		t.Fatalf("s3 mode with a bucket failed: %v", err)
-	}
-	if cfg.S3Bucket != "maplelane-footage" {
-		t.Errorf("bucket = %q", cfg.S3Bucket)
-	}
-	// A default region, so a minimal config is two variables rather than three.
-	if cfg.S3Region == "" {
-		t.Error("no default region")
-	}
-}
-
-// Pointing at MinIO or LocalStack must switch on path-style addressing, or
-// every request goes to a hostname that does not resolve.
-func TestAnEndpointOverrideTurnsOnPathStyle(t *testing.T) {
-	t.Setenv("MAPLELANE_STORAGE_MODE", "s3")
-	t.Setenv("MAPLELANE_S3_BUCKET", "maplelane-footage")
-	t.Setenv("MAPLELANE_S3_ENDPOINT", "http://localhost:9000")
-
-	cfg, err := ConfigFromEnv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cfg.S3ForcePathStyle {
-		t.Error("an endpoint override should force path-style addressing")
-	}
-}
+// The storage settings used to be parsed here. They moved to pkg/config
+// with every other setting, and the tests moved with them — see
+// TestATypoFailsClosed and TestS3WithoutABucketIsRefused there. What stays
+// in this file is the behaviour of the stores themselves.
 
 func TestOpenBuildsALocalStore(t *testing.T) {
 	store, err := Open(Config{Mode: ModeLocal, LocalPath: filepath.Join(t.TempDir(), "f")})
@@ -365,7 +306,7 @@ func TestS3StoreSatisfiesTheContract(t *testing.T) {
 		store, err := NewS3Store(Config{
 			Mode:       ModeS3,
 			S3Bucket:   bucket,
-			S3Region:   envOr("MAPLELANE_S3_REGION", "ca-central-1"),
+			S3Region:   testEnvOr("MAPLELANE_S3_REGION", "ca-central-1"),
 			S3Endpoint: os.Getenv("MAPLELANE_S3_ENDPOINT"),
 		})
 		if err != nil {
@@ -389,3 +330,13 @@ func TestS3StoreSatisfiesTheContract(t *testing.T) {
 type iotest struct{ err error }
 
 func (r iotest) Read([]byte) (int, error) { return 0, r.err }
+
+// testEnvOr reads a variable for the opt-in S3 run. The production envOr
+// helpers were removed when settings moved to pkg/config; this one exists
+// only so a developer can point this suite at their own bucket.
+func testEnvOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
+}

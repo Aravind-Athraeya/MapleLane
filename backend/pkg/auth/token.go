@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 )
@@ -41,13 +40,17 @@ type Signer struct {
 	key []byte
 }
 
-// NewSigner reads MAPLELANE_AUTH_SECRET.
+// NewSignerWithSecret builds a signer from a resolved secret.
+//
+// The secret is passed in rather than read here: pkg/config is the only
+// place that knows where a setting comes from, and a package that reaches
+// for its own environment variable cannot be configured by anything else.
 //
 // Returns an error rather than inventing a key: a service that silently
-// generated one at boot would mint tokens that stop verifying on restart, and
-// would look like it was working.
-func NewSigner() (*Signer, error) {
-	secret := strings.TrimSpace(os.Getenv("MAPLELANE_AUTH_SECRET"))
+// generated one at boot would mint tokens that stop verifying on restart,
+// and would look like it was working.
+func NewSignerWithSecret(secret string) (*Signer, error) {
+	secret = strings.TrimSpace(secret)
 	if secret == "" {
 		return nil, ErrNoSigningKey
 	}

@@ -11,8 +11,6 @@ package routing
 import (
 	"context"
 	"errors"
-	"os"
-	"strings"
 	"time"
 
 	"maplelane/pkg/domain"
@@ -53,27 +51,6 @@ type Config struct {
 	Region string
 }
 
-func ConfigFromEnv() (Config, error) {
-	cfg := Config{
-		Mode:   Mode(strings.TrimSpace(envOr("MAPLELANE_ROUTING_MODE", string(ModeLocal)))),
-		APIKey: strings.TrimSpace(os.Getenv("MAPLELANE_GOOGLE_MAPS_KEY")),
-		Region: envOr("MAPLELANE_ROUTING_REGION", "ca"),
-	}
-
-	switch cfg.Mode {
-	case ModeLocal:
-		return cfg, nil
-	case ModeGoogle:
-		if cfg.APIKey == "" {
-			return Config{}, errors.New(
-				"MAPLELANE_ROUTING_MODE=google needs MAPLELANE_GOOGLE_MAPS_KEY")
-		}
-		return cfg, nil
-	default:
-		return Config{}, errors.New(
-			"unknown MAPLELANE_ROUTING_MODE " + string(cfg.Mode) + ", expected local or google")
-	}
-}
 
 func Open(cfg Config) (Provider, error) {
 	switch cfg.Mode {
@@ -191,9 +168,3 @@ func travelTime(metres float64) time.Duration {
 	return time.Duration(hours * float64(time.Hour))
 }
 
-func envOr(key, fallback string) string {
-	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-		return value
-	}
-	return fallback
-}

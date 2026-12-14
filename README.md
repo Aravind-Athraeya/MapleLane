@@ -18,7 +18,7 @@ It is two things on top of a map:
 
 | Path | What it holds |
 |---|---|
-| [`backend/`](backend/) | The Go service. chi, Postgres, Swagger, 173 tests |
+| [`backend/`](backend/) | The Go service. chi, Postgres, Swagger, Viper config, 185 tests |
 | [`ios/`](ios/) | The iOS app. SwiftUI, Clean Architecture, 64 tests |
 | [`android/`](android/) | The Android app. Jetpack Compose, three Gradle modules, 47 tests |
 
@@ -81,6 +81,14 @@ rotating a key requires proving you hold the current one.
 the default, nothing to configure and nothing to pay for. `s3` is the same
 interface against a bucket. Development costs nothing until there is a reason
 for it to cost something.
+
+**Configuration is files, then environment.** `config/config.yaml` plus an
+overlay per environment, resolved by Viper in `pkg/config`, with environment
+variables overriding both. Changing a deployment is editing YAML and
+restarting. Secrets never appear in the files and a test enforces it. The
+service refuses to start on a misspelt mode, on `auth.mode=off` in
+production, or on a routing vendor with no key — all of which used to be
+discovered on the first real request.
 
 ## v0.3.0: the backend decides
 
@@ -189,11 +197,11 @@ and both apps show it the moment the service restarts.
 
 ## Tests
 
-284 across three languages, none of which needs a simulator, an emulator, a
+296 across three languages, none of which needs a simulator, an emulator, a
 device or a database.
 
 ```bash
-cd backend  && make test                                     # 173
+cd backend  && make test                                     # 185
 cd ios      && xcodebuild -scheme MapleLaneTests ... test    #  64
 cd android  && ./gradlew test                                #  47
 ```

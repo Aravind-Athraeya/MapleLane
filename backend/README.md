@@ -14,10 +14,64 @@ sibling of — same `pkg/<domain>/{handler,routes}.go` shape, same
 `RegisterRoutes(r, db)` signature, same `swaggo/http-swagger` setup, same goose
 migration directory.
 
+## Configuration
+
+Settings live in [`config/`](config/) and are resolved in one place,
+[`pkg/config`](pkg/config). Three layers, each overriding the one before:
+
+1. `config/config.yaml` — what is true everywhere.
+2. `config/config.<environment>.yaml` — only the keys that differ, selected
+   by `MAPLELANE_ENV` (`development`, `staging`, `production`; development
+   by default).
+3. Environment variables — `db.host` is `MAPLELANE_DB_HOST`,
+   `storage.local_path` is `MAPLELANE_STORAGE_LOCAL_PATH`. Every variable
+   that worked before this package existed still works.
+
+So changing a deployment is editing a YAML file and restarting.
+
+```bash
+MAPLELANE_ENV=staging make run           # the staging overlay
+MAPLELANE_MAPS_RENDERER=google make run  # one key, no file edit
+```
+
+**No secrets in the files.** `db.password`, `auth.secret` and
+`google.maps_key` come from the environment alone, and
+`TestNoSecretsInConfigFiles` fails the build if one appears in YAML —
+config files are committed, baked into images and pasted into bug reports.
+
+The service refuses to start rather than start wrong. A misspelt mode is an
+error, not a silent default; `auth.mode=off` is rejected outright in
+production; `routing.mode=google` with no key fails at boot rather than on
+the first driver's request. One line at startup says what is live, with no
+secret in it:
+
+```
+maplelane: env=development port=8080 db=localhost/maplelane auth=off \
+           storage=local routing=local maps=schematic sweep=30s
+```
+
+### Which map the apps draw
+
+`maps.renderer` is the one setting the service does not use itself. It is
+served to the clients at `GET /api/v1/client-config`, so switching map
+vendor is a restart rather than two app-store releases — the same argument
+as the scoring model.
+
+| Value | What it means |
+|---|---|
+| `schematic` | The app's own Canvas/Shape drawing. No vendor, no key, works offline |
+| `apple` | MapKit. Free and keyless, but iOS only |
+| `google` | Maps SDK. Both platforms, billable per map load, needs a key |
+
+Note that this is the *renderer*, which is a separate decision from
+`routing.mode` — where routes come from. They are separate because the
+licences treat them separately: route data from one vendor generally may
+not be drawn on another vendor's map.
+
 ## Running it
 
-The defaults in `pkg/db/db.go` already match a local Homebrew Postgres, so
-there is usually nothing to configure.
+The defaults already match a local Homebrew Postgres, so there is usually
+nothing to configure.
 
 ```bash
 brew services start postgresql@15
@@ -253,10 +307,11 @@ A handler test caught the original version doing the wrong thing.
 
 ## Tests
 
-88 tests, no database and no network required.
+185 tests, no database and no network required.
 
 | Package | Covers |
 |---|---|
+| `config` | That a clean checkout starts, that the environment beats the file, that a secret bound only by environment is still read, and that no secret is in YAML |
 | `domain` | Scoring, validation, severity, peak windows, the advisory priority rule, distance maths, privacy |
 | `db` | The seed migration: coordinates are in Hamilton, pins do not overlap, shares are fractions |
 | `drivers` | Create/read/update/delete over HTTP, status codes, score preview, scoring model |

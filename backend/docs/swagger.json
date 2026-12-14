@@ -162,6 +162,26 @@
                 }
             }
         },
+        "/client-config": {
+            "get": {
+                "description": "The deployment-time decisions the apps need: which map to draw, where routes come from and whether they are approximate, and the walkie-talkie's range and expiry. Served rather than compiled in so switching map vendor — or turning a straight-line router into a real one — is a restart rather than two app-store releases. Carries no secret: the Maps key stays server-side, which is the point of routing through this service.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Meta"
+                ],
+                "summary": "Client configuration",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/ClientConfigResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/drive-sessions": {
             "post": {
                 "description": "Mints the pseudonym other drivers will see for this drive, optionally with a \"silver sedan\" descriptor. The id is stable for the drive so a car can be addressed at a junction, and is retired when the drive ends so the same car cannot be recognised tomorrow. Your permanent driver id is never part of any response.",
@@ -1335,6 +1355,49 @@
                 },
                 "nonce": {
                     "type": "string"
+                }
+            }
+        },
+        "ClientConfigResponse": {
+            "type": "object",
+            "properties": {
+                "attribution_required": {
+                    "description": "AttributionRequired means the vendor's logo and legal notice must be\nvisible. Non-negotiable in Apple's and Google's terms, so it travels\nwith the renderer rather than being remembered separately.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "map_renderer": {
+                    "description": "MapRenderer is which map to draw: \"apple\" (MapKit — free and keyless,\niOS only), \"google\" (billable per map load, both platforms) or\n\"schematic\" (the app's own Canvas drawing, no vendor at all).\n\nA client that does not recognise the value falls back to schematic,\nwhich always works. That is why this is a string rather than an enum\nthe apps must be rebuilt to extend.",
+                    "type": "string",
+                    "enum": [
+                        "apple",
+                        "google",
+                        "schematic"
+                    ],
+                    "example": "schematic"
+                },
+                "routes_are_approximate": {
+                    "description": "RoutesAreApproximate is the honest flag. True for the local provider,\nwhich draws a straight line between two points and knows nothing\nabout roads.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "routing_provider": {
+                    "description": "RoutingProvider says where routes come from, so a client can label a\nstraight line as approximate instead of presenting it as directions.",
+                    "type": "string",
+                    "enum": [
+                        "local",
+                        "google"
+                    ],
+                    "example": "local"
+                },
+                "signal_range_metres": {
+                    "description": "SignalRangeMetres and SignalTTLSeconds let the walkie-talkie UI match\nthe service instead of hardcoding the same two numbers in three\nlanguages.",
+                    "type": "number",
+                    "example": 150
+                },
+                "signal_ttl_seconds": {
+                    "type": "integer",
+                    "example": 30
                 }
             }
         },

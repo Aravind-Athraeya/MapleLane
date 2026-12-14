@@ -25,8 +25,6 @@ package auth
 import (
 	"context"
 	"net/http"
-	"os"
-	"strings"
 )
 
 // Mode decides whether a request must prove anything.
@@ -42,20 +40,10 @@ const (
 
 func (m Mode) Valid() bool { return m == ModeOff || m == ModeRequired }
 
-// ModeFromEnv reads MAPLELANE_AUTH_MODE, defaulting to off.
-//
-// An unrecognised value is treated as `required` on purpose: a typo in the
-// deployment config should fail closed, not silently disable authentication.
-func ModeFromEnv() Mode {
-	switch value := Mode(strings.TrimSpace(os.Getenv("MAPLELANE_AUTH_MODE"))); {
-	case value == "":
-		return ModeOff
-	case value.Valid():
-		return value
-	default:
-		return ModeRequired
-	}
-}
+// Where the mode comes from is pkg/config's problem, not this package's.
+// A misspelt mode used to be read here and coerced to `required` so a typo
+// failed closed; config.Validate now refuses to start at all, which is the
+// same instinct applied earlier and louder.
 
 type contextKey struct{}
 

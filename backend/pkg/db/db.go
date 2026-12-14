@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
-	"os"
 	"time"
 
 	_ "github.com/lib/pq" // PostgreSQL driver
@@ -21,16 +20,6 @@ type Config struct {
 	SSLMode  string
 }
 
-func ConfigFromEnv() Config {
-	return Config{
-		Host:     envOr("MAPLELANE_DB_HOST", "localhost"),
-		Port:     envOr("MAPLELANE_DB_PORT", "5432"),
-		User:     envOr("MAPLELANE_DB_USER", os.Getenv("USER")),
-		Password: os.Getenv("MAPLELANE_DB_PASSWORD"),
-		Name:     envOr("MAPLELANE_DB_NAME", "maplelane"),
-		SSLMode:  envOr("MAPLELANE_DB_SSLMODE", "disable"),
-	}
-}
 
 // DSN builds the connection string. Password is omitted when empty, which is
 // the normal case for a Homebrew Postgres using trust authentication locally.
@@ -69,9 +58,3 @@ func InitDB(cfg Config) (*sql.DB, error) {
 	return database, nil
 }
 
-func envOr(key, fallback string) string {
-	if value := os.Getenv(key); value != "" {
-		return value
-	}
-	return fallback
-}

@@ -1,0 +1,78 @@
+# Maple Lane — base configuration.
+#
+# What is true in every environment. The overlays beside this file
+# (config.development.yaml, config.staging.yaml, config.production.yaml)
+# change only the keys that actually differ, so reading one of those tells
+# you what that environment *is* rather than restating the whole service.
+#
+# Precedence: these defaults, then the overlay for MAPLELANE_ENV, then
+# environment variables. Any key here can be overridden by the environment
+# variable of the same name: db.host is MAPLELANE_DB_HOST, storage.local_path
+# is MAPLELANE_STORAGE_LOCAL_PATH.
+#
+# NO SECRETS IN THIS FILE, or any config file. Passwords, signing secrets and
+# API keys come from the environment alone and there is a test that fails if
+# one appears here. These files are committed, copied into images and pasted
+# into bug reports.
+
+server:
+  port: "8080"
+  # Generous, because a footage segment is a multi-megabyte upload from a
+  # moving car on mobile data.
+  read_timeout: 30s
+  write_timeout: 60s
+
+db:
+  host: localhost
+  port: "5432"
+  # Empty means the operating system user, which is what a local Homebrew
+  # Postgres expects. Set it explicitly anywhere that is not a laptop.
+  user: ""
+  name: maplelane
+  sslmode: disable
+
+auth:
+  # off | required. Off is the development default so the apps can be built
+  # without an enrolment step; production refuses to start with it.
+  mode: "off"
+  token_ttl: 1h
+
+storage:
+  # local | s3. Local writes inside the backend folder: nothing to configure,
+  # nothing to pay for, and obvious where it went.
+  mode: local
+  local_path: var/footage
+
+s3:
+  bucket: ""
+  region: ca-central-1
+  # Set only for an S3-compatible server such as MinIO or LocalStack. A value
+  # here also switches on path-style addressing, which those need.
+  endpoint: ""
+
+routing:
+  # local | google. Local draws a straight line and needs no key, so route
+  # scoring, hotspot matching and arrival times all run and are testable
+  # without a billable account.
+  mode: local
+  # Biases geocoding and routing results. "ca" for Canada.
+  region: ca
+
+maps:
+  # Which map the *apps* draw: apple | google | schematic.
+  #
+  # The service does not use this. It is served to the clients, so switching
+  # map vendor is a restart rather than two app-store releases — the same
+  # argument as the scoring model.
+  #
+  #   schematic  the Canvas/Shape drawing. No vendor, no key, works offline.
+  #   apple      MapKit. Free and keyless, but iOS only.
+  #   google     Maps SDK. Both platforms, billable per map load, needs a key.
+  renderer: schematic
+  attribution_required: false
+
+retention:
+  # How often the footage sweeper runs. Deliberately shorter than the
+  # dead-man's-switch interval, so a crashed drive's footage is pinned
+  # before anything has a chance to delete it.
+  sweep_interval: 30s

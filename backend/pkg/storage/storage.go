@@ -19,7 +19,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path"
 	"strings"
 	"time"
@@ -94,39 +93,6 @@ type Config struct {
 // the operating system owns. It is gitignored.
 const DefaultLocalPath = "var/footage"
 
-// ConfigFromEnv reads MAPLELANE_STORAGE_*.
-//
-// Defaults to local. An unrecognised mode is an error rather than a silent
-// fallback: a typo that quietly wrote development footage to a production
-// bucket, or the other way round, is worth refusing to start over.
-func ConfigFromEnv() (Config, error) {
-	cfg := Config{
-		Mode:             Mode(strings.TrimSpace(envOr("MAPLELANE_STORAGE_MODE", string(ModeLocal)))),
-		LocalPath:        envOr("MAPLELANE_STORAGE_LOCAL_PATH", DefaultLocalPath),
-		S3Bucket:         os.Getenv("MAPLELANE_S3_BUCKET"),
-		S3Region:         envOr("MAPLELANE_S3_REGION", "ca-central-1"),
-		S3Endpoint:       os.Getenv("MAPLELANE_S3_ENDPOINT"),
-		S3ForcePathStyle: os.Getenv("MAPLELANE_S3_ENDPOINT") != "",
-	}
-
-	switch cfg.Mode {
-	case ModeLocal:
-		if cfg.LocalPath == "" {
-			return Config{}, fmt.Errorf("%w: MAPLELANE_STORAGE_LOCAL_PATH is empty", ErrNotStarted)
-		}
-	case ModeS3:
-		if cfg.S3Bucket == "" {
-			return Config{}, fmt.Errorf(
-				"%w: MAPLELANE_STORAGE_MODE=s3 needs MAPLELANE_S3_BUCKET", ErrNotStarted)
-		}
-	default:
-		return Config{}, fmt.Errorf(
-			"%w: unknown MAPLELANE_STORAGE_MODE %q, expected local or s3",
-			ErrNotStarted, cfg.Mode)
-	}
-
-	return cfg, nil
-}
 
 // Open builds the store a config describes.
 func Open(cfg Config) (Store, error) {
@@ -167,9 +133,3 @@ func safeKey(key string) (string, error) {
 	return cleaned, nil
 }
 
-func envOr(key, fallback string) string {
-	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
-		return value
-	}
-	return fallback
-}

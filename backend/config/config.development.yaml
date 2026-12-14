@@ -1,0 +1,23 @@
+# Development: a laptop, no cloud account, no keys.
+#
+# Everything costly is off. This is the configuration the apps are built
+# against today.
+
+auth:
+  # Off so there is no enrolment step between a fresh checkout and a working
+  # app. The code path is exercised by the auth tests, not by every request.
+  mode: "off"
+
+storage:
+  # Footage goes to backend/var/footage, which is gitignored. Easy to
+  # inspect, easy to delete, impossible to confuse with an AWS bill.
+  mode: local
+
+routing:
+  mode: local
+
+maps:
+  # Keyless, so a clean checkout runs. Switch to apple on iOS to see real
+  # tiles without adding a billing account.
+  renderer: schematic
+  attribution_required: false

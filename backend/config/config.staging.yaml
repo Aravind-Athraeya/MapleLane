@@ -1,0 +1,39 @@
+# Staging: shaped like production, with production's data nowhere near it.
+#
+# The point of this environment is to be the first place a misconfiguration
+# shows up, so it runs the real code paths — authentication on, object
+# storage, a routing vendor — against throwaway infrastructure.
+
+server:
+  port: "8080"
+
+db:
+  sslmode: require
+
+auth:
+  # On, because "it worked in staging" has to mean the authenticated path
+  # worked. MAPLELANE_AUTH_SECRET must be set in the environment.
+  mode: required
+  # Short, so an expiry bug surfaces here in an afternoon rather than in
+  # production after a week.
+  token_ttl: 15m
+
+storage:
+  mode: s3
+
+s3:
+  region: ca-central-1
+
+routing:
+  # Needs MAPLELANE_GOOGLE_MAPS_KEY. Use a key restricted to this
+  # environment with its own quota, so a loop in a test cannot spend the
+  # production budget.
+  mode: google
+  region: ca
+
+maps:
+  renderer: google
+  attribution_required: true
+
+retention:
+  sweep_interval: 30s
