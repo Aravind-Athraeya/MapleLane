@@ -5,6 +5,9 @@ import ca.maplelane.domain.entities.DriveSituation
 import ca.maplelane.domain.entities.Driver
 import ca.maplelane.domain.entities.NearbyDriver
 import ca.maplelane.domain.valueobjects.Coordinate
+import ca.maplelane.domain.valueobjects.DrivePosition
+import ca.maplelane.domain.valueobjects.DriveSession
+import ca.maplelane.domain.valueobjects.Vehicle
 import ca.maplelane.domain.valueobjects.DrivingHistory
 import ca.maplelane.domain.valueobjects.RoadScore
 import ca.maplelane.domain.valueobjects.ScoringModel
@@ -77,4 +80,27 @@ interface CollisionDataRepository {
  */
 interface DriveSituationRepository {
     suspend fun situationAt(coordinate: Coordinate): DriveSituation
+}
+
+/**
+ * One drive: the pseudonym other drivers see, and the position broadcast
+ * while moving.
+ *
+ * [start] returns a session whose id is **not** your driver id. That
+ * separation is the point: the handle is stable for one drive so a car can be
+ * addressed at a junction, and retired when the drive ends so the same car
+ * cannot be recognised tomorrow.
+ */
+interface DriveSessionRepository {
+    /** Mints a pseudonym for this drive. Pass null to stay positional. */
+    suspend fun start(vehicle: Vehicle?): DriveSession
+
+    /** Records where you are now. */
+    suspend fun broadcast(position: DrivePosition)
+
+    /** Retires the pseudonym and stops the broadcast. */
+    suspend fun end()
+
+    /** The session currently in progress, if any. */
+    suspend fun current(): DriveSession?
 }

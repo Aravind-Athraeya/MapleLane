@@ -5,8 +5,15 @@ import ca.maplelane.data.remote.ApiClient
 import ca.maplelane.data.remote.RemoteCollisionDataRepository
 import ca.maplelane.data.remote.RemoteDriveSituationRepository
 import ca.maplelane.data.remote.RemoteDriverRepository
+import ca.maplelane.data.remote.RemoteDriveSessionRepository
 import ca.maplelane.data.remote.RemoteNearbyDriverRepository
+import ca.maplelane.data.stub.StubCollisionDataRepository
+import ca.maplelane.data.stub.StubDriveSessionRepository
+import ca.maplelane.data.stub.StubDriveSituationRepository
+import ca.maplelane.data.stub.StubDriverRepository
+import ca.maplelane.data.stub.StubNearbyDriverRepository
 import ca.maplelane.domain.repositories.CollisionDataRepository
+import ca.maplelane.domain.repositories.DriveSessionRepository
 import ca.maplelane.domain.repositories.DriveSituationRepository
 import ca.maplelane.domain.repositories.DriverRepository
 import ca.maplelane.domain.repositories.NearbyDriverRepository
@@ -17,7 +24,10 @@ import ca.maplelane.domain.usecases.LoadDriveSituationUseCase
 import ca.maplelane.domain.usecases.LoadDriverUseCase
 import ca.maplelane.domain.usecases.LoadScoringModelUseCase
 import ca.maplelane.domain.usecases.PreviewScoreUseCase
+import ca.maplelane.domain.usecases.BroadcastPositionUseCase
+import ca.maplelane.domain.usecases.EndDriveUseCase
 import ca.maplelane.domain.usecases.SaveDrivingHistoryUseCase
+import ca.maplelane.domain.usecases.StartDriveUseCase
 
 /**
  * The composition root: the one place that names concrete types.
@@ -33,7 +43,14 @@ class AppDependencies(
     private val driverRepository: DriverRepository,
     private val nearbyDriverRepository: NearbyDriverRepository,
     private val collisionRepository: CollisionDataRepository,
-    private val driveSituationRepository: DriveSituationRepository
+    private val driveSituationRepository: DriveSituationRepository,
+    val driveSessionRepository: DriveSessionRepository,
+    /**
+     * Where the phone is. One instance, shared: two location clients asking
+     * the same question is two GPS warm-ups and two battery costs for one
+     * answer. Null in tests and previews, which never need a real fix.
+     */
+    val location: LocationService? = null
 ) {
     val saveDrivingHistory get() = SaveDrivingHistoryUseCase(driverRepository)
     val loadDriver get() = LoadDriverUseCase(driverRepository)
@@ -43,8 +60,33 @@ class AppDependencies(
     val fetchNearbyDrivers get() = FetchNearbyDriversUseCase(nearbyDriverRepository)
     val fetchCollisionHotspots get() = FetchCollisionHotspotsUseCase(collisionRepository)
     val loadDriveSituation get() = LoadDriveSituationUseCase(driveSituationRepository)
+    val startDrive get() = StartDriveUseCase(driveSessionRepository)
+    val broadcastPosition get() = BroadcastPositionUseCase(driveSessionRepository)
+    val endDrive get() = EndDriveUseCase(driveSessionRepository)
 
     companion object {
+        /**
+         * Previews and unit tests: fixed answers, no server, no Context.
+         *
+         * Every argument has a canned default so a test names only the
+         * repository it is actually about. [location] stays null — a preview
+         * has no GPS, and a test that needs a position passes one in.
+         */
+        fun stubbed(
+            driverRepository: DriverRepository = StubDriverRepository(),
+            nearbyDriverRepository: NearbyDriverRepository = StubNearbyDriverRepository(),
+            collisionRepository: CollisionDataRepository = StubCollisionDataRepository(),
+            driveSituationRepository: DriveSituationRepository = StubDriveSituationRepository(),
+            driveSessionRepository: DriveSessionRepository = StubDriveSessionRepository()
+        ) = AppDependencies(
+            driverRepository = driverRepository,
+            nearbyDriverRepository = nearbyDriverRepository,
+            collisionRepository = collisionRepository,
+            driveSituationRepository = driveSituationRepository,
+            driveSessionRepository = driveSessionRepository,
+            location = null
+        )
+
         /**
          * The live app: everything behind the Maple Lane service.
          *
@@ -55,14 +97,23 @@ class AppDependencies(
             baseUrl: String = ApiClient.LOCAL_BASE_URL
         ): AppDependencies {
             val client = ApiClient(baseUrl)
+            val drivers = RemoteDriverRepository(
+                client = client,
+                cache = SharedPreferencesDriverCache(context)
+            )
             return AppDependencies(
-                driverRepository = RemoteDriverRepository(
-                    client = client,
-                    cache = SharedPreferencesDriverCache(context)
-                ),
+                driverRepository = drivers,
                 nearbyDriverRepository = RemoteNearbyDriverRepository(client),
                 collisionRepository = RemoteCollisionDataRepository(client),
-                driveSituationRepository = RemoteDriveSituationRepository(client)
+                driveSituationRepository = RemoteDriveSituationRepository(client),
+                // Asked for the driver id each time rather than handed it, so
+                // the session repository never holds both halves of the
+                // pairing the pseudonym exists to keep apart.
+                driveSessionRepository = RemoteDriveSessionRepository(
+                    client = client,
+                    driverId = { drivers.currentDriver()?.id }
+                ),
+                location = LocationService(context)
             )
         }
     }

@@ -8,6 +8,7 @@ import ca.maplelane.domain.entities.NearbyDriver
 import ca.maplelane.domain.repositories.CachedDriver
 import ca.maplelane.domain.repositories.CollisionDataRepository
 import ca.maplelane.domain.repositories.DriveSituationRepository
+import ca.maplelane.domain.repositories.DriveSessionRepository
 import ca.maplelane.domain.repositories.DriverRepository
 import ca.maplelane.domain.repositories.NearbyDriverRepository
 import ca.maplelane.domain.valueobjects.Coordinate
@@ -15,7 +16,11 @@ import ca.maplelane.domain.valueobjects.DrivingHistory
 import ca.maplelane.domain.valueobjects.ExperienceBand
 import ca.maplelane.domain.valueobjects.LicenceClass
 import ca.maplelane.domain.valueobjects.RoadScore
+import ca.maplelane.domain.valueobjects.DrivePosition
+import ca.maplelane.domain.valueobjects.DriveSession
 import ca.maplelane.domain.valueobjects.ScoringModel
+import ca.maplelane.domain.valueobjects.Vehicle
+import ca.maplelane.data.remote.ApiClient
 
 /**
  * Fixed answers standing in for the service.
@@ -33,20 +38,35 @@ import ca.maplelane.domain.valueobjects.ScoringModel
  */
 class StubDriverRepository(
     private val driver: Driver? = StubData.driver,
-    private val failing: Boolean = false
+    /**
+     * The failure every network-backed call raises. Null is a reachable
+     * service; a value stands in for the whole offline path, including the
+     * cache being the only thing left to show.
+     */
+    private val failure: ApiClient.Failure? = null
 ) : DriverRepository {
 
     override suspend fun currentDriver(): Driver? = driver
 
-    override suspend fun currentDriverWithFreshness() = CachedDriver(driver, isCached = failing)
+    // A stub that is failing is, by construction, serving from cache: there is
+    // nowhere else the driver could have come from.
+    override suspend fun currentDriverWithFreshness() =
+        CachedDriver(driver, isCached = failure != null)
 
-    override suspend fun save(history: DrivingHistory): Driver =
-        driver ?: StubData.driver
+    override suspend fun save(history: DrivingHistory): Driver {
+        failure?.let { throw it }
+        return driver ?: StubData.driver
+    }
 
-    override suspend fun previewScore(history: DrivingHistory): RoadScore =
-        (driver ?: StubData.driver).score
+    override suspend fun previewScore(history: DrivingHistory): RoadScore {
+        failure?.let { throw it }
+        return (driver ?: StubData.driver).score
+    }
 
-    override suspend fun scoringModel(): ScoringModel = ScoringModel.FALLBACK
+    override suspend fun scoringModel(): ScoringModel {
+        failure?.let { throw it }
+        return ScoringModel.FALLBACK
+    }
 
     override suspend fun clear() = Unit
 }
@@ -65,9 +85,49 @@ class StubCollisionDataRepository(
 }
 
 class StubDriveSituationRepository(
-    private val situation: DriveSituation = StubData.situation
+    private val situation: DriveSituation? = StubData.situation
 ) : DriveSituationRepository {
-    override suspend fun situationAt(coordinate: Coordinate) = situation
+    override suspend fun situationAt(coordinate: Coordinate) =
+        situation ?: throw ApiClient.Failure.Unreachable
+}
+
+/**
+ * A drive session that starts instantly and records what it was told.
+ */
+class StubDriveSessionRepository(
+    private val failure: ApiClient.Failure? = null
+) : DriveSessionRepository {
+
+    private var session: DriveSession? = null
+
+    /** Positions this stub was asked to broadcast, for a test to assert on. */
+    val broadcasts = mutableListOf<DrivePosition>()
+
+    override suspend fun current() = session
+
+    override suspend fun start(vehicle: Vehicle?): DriveSession {
+        failure?.let { throw it }
+        val now = System.currentTimeMillis() / 1000
+        val started = DriveSession(
+            id = "stub-session",
+            startedAtEpochSeconds = now,
+            expiresAtEpochSeconds = now + 4 * 3600,
+            describes = vehicle?.describes ?: "a driver near you",
+            positionTtlSeconds = 120
+        )
+        session = started
+        return started
+    }
+
+    override suspend fun broadcast(position: DrivePosition) {
+        failure?.let { throw it }
+        session ?: throw ApiClient.Failure.NotFound
+        broadcasts += position
+    }
+
+    override suspend fun end() {
+        session = null
+    }
 }
 
 /** Canned values, copied from real responses rather than computed here. */
