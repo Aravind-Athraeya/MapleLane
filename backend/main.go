@@ -31,6 +31,7 @@ import (
 	"maplelane/pkg/nearby"
 	"maplelane/pkg/routing"
 	"maplelane/pkg/sessions"
+	"maplelane/pkg/signals"
 	"maplelane/pkg/storage"
 )
 
@@ -78,6 +79,9 @@ import (
 
 // @tag.name         Footage
 // @tag.description  The rolling window of encrypted dash cam video. The service stores ciphertext it cannot watch, and a drive that stops uploading without ending has its window frozen — a destroyed phone cannot ask for its own footage to be saved.
+
+// @tag.name         Signals
+// @tag.description  Six fixed phrases for the four-way-stop standoff. No free-text field anywhere, which is the moderation model rather than a simplification: there is nowhere for abuse to arrive.
 
 // @tag.name         Meta
 // @tag.description  Health and version.
@@ -172,6 +176,8 @@ func main() {
 			sessions.RegisterRoutes(r, database)
 			drive.RegisterRoutes(r, database)
 			footage.RegisterRoutes(r, database, blobs, sessions.NewStore(database))
+			signals.RegisterRoutes(r, database,
+				sessions.NewStore(database), nearby.NewStore(database))
 		})
 	})
 
@@ -191,6 +197,7 @@ func main() {
 	go func() {
 		footageStore := footage.NewStore(database, blobs)
 		sessionStore := sessions.NewStore(database)
+		signalStore := signals.NewStore(database)
 		for range sweeper.C {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			result, err := footageStore.Sweep(ctx, time.Now())
@@ -202,6 +209,9 @@ func main() {
 			}
 			// Sessions last: footage deletes the blobs, and only then is it
 			// safe to remove the rows that point at them.
+			if _, err := signalStore.Sweep(ctx); err != nil {
+				log.Printf("sweep: signals: %v", err)
+			}
 			if _, err := sessionStore.Sweep(ctx); err != nil {
 				log.Printf("sweep: sessions: %v", err)
 			}

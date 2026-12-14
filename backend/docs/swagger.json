@@ -505,6 +505,118 @@
                 }
             }
         },
+        "/drive-sessions/{id}/signals": {
+            "get": {
+                "description": "Returns the live signals aimed at this drive — broadcasts from drivers within range and anything addressed to you — newest first, each already phrased as a sentence (\"the silver sedan says: After you\"). Expired signals are never returned, because one about a junction you have already left is worse than silence.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Signals"
+                ],
+                "summary": "Read your signals",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Your drive session ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/InboxResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such drive session",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "The drive session has ended",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Says one of six fixed phrases to the drivers within 150 m, or to one of them. There is no free-text field: a client picks a kind and the service supplies the words, which is the moderation model rather than a simplification — there is nowhere for abuse to arrive. Signals expire after 30 seconds, because one that lands late is worse than none.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Signals"
+                ],
+                "summary": "Send a signal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Your drive session ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to say",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/SendSignalRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/SignalResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed JSON",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such drive session",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "410": {
+                        "description": "The drive session has ended",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unknown signal kind, or signalling yourself",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too many signals",
+                        "schema": {
+                            "$ref": "#/definitions/ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/drive-situation": {
             "get": {
                 "description": "Returns the drivers around you grouped into lanes, the nearest collision hotspot, and the single advisory that wins. The priority rule is applied here: a high-severity hotspot within 600m outranks a nearby learner, and band matters more than which car is closest. Nearby drivers carry bands only — no scores cross the wire.",
@@ -1521,6 +1633,27 @@
                 }
             }
         },
+        "InboxResponse": {
+            "type": "object",
+            "properties": {
+                "range_metres": {
+                    "description": "RangeMetres is how far a signal carries, so a client need not hardcode it.",
+                    "type": "number",
+                    "example": 150
+                },
+                "signals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SignalResponse"
+                    }
+                },
+                "ttl_seconds": {
+                    "description": "TTLSeconds is how long one stays live.",
+                    "type": "integer",
+                    "example": 30
+                }
+            }
+        },
         "LaneGroupResponse": {
             "type": "object",
             "properties": {
@@ -1913,6 +2046,29 @@
                 }
             }
         },
+        "SendSignalRequest": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "description": "Kind is one of the fixed phrases. There is no free-text field, by design.",
+                    "type": "string",
+                    "enum": [
+                        "after_you",
+                        "go_ahead",
+                        "thanks",
+                        "sorry",
+                        "waiting",
+                        "hazard_ahead"
+                    ],
+                    "example": "after_you"
+                },
+                "to_session_id": {
+                    "description": "ToSessionID addresses one driver. Omit to tell everyone in range.",
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
         "SessionResponse": {
             "type": "object",
             "properties": {
@@ -1935,6 +2091,43 @@
                 },
                 "started_at": {
                     "type": "string"
+                }
+            }
+        },
+        "SignalResponse": {
+            "type": "object",
+            "properties": {
+                "describes": {
+                    "description": "Describes is the whole sentence: \"the silver sedan says: After you\".",
+                    "type": "string",
+                    "example": "the silver sedan says: After you"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "from_session_id": {
+                    "description": "FromSessionID is the sender's per-drive pseudonym, for addressing a\nreply. It means nothing tomorrow.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "is_broadcast": {
+                    "description": "IsBroadcast is false when this was aimed at you specifically.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "kind": {
+                    "type": "string",
+                    "example": "after_you"
+                },
+                "sent_at": {
+                    "type": "string"
+                },
+                "text": {
+                    "description": "Text is the phrase itself, worded by the service so all three clients\nsay the same thing and so copy can be fixed without a release.",
+                    "type": "string",
+                    "example": "After you"
                 }
             }
         },
@@ -2120,6 +2313,10 @@
         {
             "description": "The rolling window of encrypted dash cam video. The service stores ciphertext it cannot watch, and a drive that stops uploading without ending has its window frozen — a destroyed phone cannot ask for its own footage to be saved.",
             "name": "Footage"
+        },
+        {
+            "description": "Six fixed phrases for the four-way-stop standoff. No free-text field anywhere, which is the moderation model rather than a simplification: there is nowhere for abuse to arrive.",
+            "name": "Signals"
         },
         {
             "description": "Health and version.",

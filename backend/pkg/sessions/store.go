@@ -180,3 +180,36 @@ func (s *Store) Sweep(ctx context.Context) (int64, error) {
 	}
 	return result.RowsAffected()
 }
+
+// Position returns where a drive currently is.
+//
+// Used by anything that needs to ask "who is near this driver" on their
+// behalf — the signal range check, for instance. Refuses a stale position
+// for the same reason the nearby query does: a position that has expired is
+// not a position.
+func (s *Store) Position(ctx context.Context, sessionID string) (domain.Position, error) {
+	const query = `
+		SELECT session_id, latitude, longitude, lane, relative_distance_metres,
+		       broadcast_at, expires_at
+		  FROM driver_positions
+		 WHERE session_id = $1 AND expires_at > now()`
+
+	var (
+		position domain.Position
+		lane     string
+	)
+	err := s.db.QueryRowContext(ctx, query, sessionID).Scan(
+		&position.SessionID, &position.Coordinate.Latitude, &position.Coordinate.Longitude,
+		&lane, &position.RelativeDistanceMetres, &position.BroadcastAt, &position.ExpiresAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Position{}, fmt.Errorf("%w: no live position for %s",
+			domain.ErrSessionNotFound, sessionID)
+	}
+	if err != nil {
+		return domain.Position{}, fmt.Errorf("read position: %w", err)
+	}
+
+	position.Lane = domain.LanePosition(lane)
+	return position, nil
+}
