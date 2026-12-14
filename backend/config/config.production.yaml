@@ -31,7 +31,13 @@ routing:
   google_traffic_aware: false
 
 maps:
-  renderer: google
+  # Google on both. One vendor for tiles and for routes, so there is no
+  # question about whose content is drawn on whose map — see
+  # allow_mixed_vendors in config.yaml. iOS can be switched to apple here
+  # and restarted, but only alongside routing.mode=osrm, or the service
+  # refuses to start.
+  ios_renderer: google
+  android_renderer: google
   attribution_required: true
 
 retention:

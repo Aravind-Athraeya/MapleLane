@@ -98,9 +98,10 @@ definitions:
         type: boolean
       map_renderer:
         description: |-
-          MapRenderer is which map to draw: "apple" (MapKit — free and keyless,
-          iOS only), "google" (billable per map load, both platforms) or
-          "schematic" (the app's own Canvas drawing, no vendor at all).
+          MapRenderer is which map to draw, resolved for the platform that
+          asked: "apple" (MapKit — free and keyless, iOS only), "google"
+          (billable per map load), "osm" or "schematic" (the app's own Canvas
+          drawing, no vendor at all).
 
           A client that does not recognise the value falls back to schematic,
           which always works. That is why this is a string rather than an enum
@@ -108,6 +109,7 @@ definitions:
         enum:
         - apple
         - google
+        - osm
         - schematic
         example: schematic
         type: string
@@ -160,10 +162,10 @@ definitions:
   CoordinateResponse:
     properties:
       latitude:
-        example: 43.2086
+        example: 43.2026
         type: number
       longitude:
-        example: -79.885
+        example: -79.8933
         type: number
     type: object
   DriveSituationResponse:
@@ -983,8 +985,18 @@ paths:
         where routes come from and whether they are approximate, and the walkie-talkie''s
         range and expiry. Served rather than compiled in so switching map vendor —
         or turning a straight-line router into a real one — is a restart rather than
-        two app-store releases. Carries no secret: the Maps key stays server-side,
-        which is the point of routing through this service.'
+        two app-store releases. The renderer is resolved per platform, because the
+        platforms do not have the same options: MapKit exists only on iOS. Carries
+        no secret: the Maps key stays server-side, which is the point of routing through
+        this service.'
+      parameters:
+      - description: Which app is asking
+        enum:
+        - ios
+        - android
+        in: query
+        name: platform
+        type: string
       produces:
       - application/json
       responses:

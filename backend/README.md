@@ -52,21 +52,42 @@ maplelane: env=development port=8080 db=localhost/maplelane auth=off \
 
 ### Which map the apps draw
 
-`maps.renderer` is the one setting the service does not use itself. It is
-served to the clients at `GET /api/v1/client-config`, so switching map
-vendor is a restart rather than two app-store releases — the same argument
-as the scoring model.
+`maps.ios_renderer` and `maps.android_renderer` are the settings the service
+does not use itself. They are served to the clients at
+`GET /api/v1/client-config?platform=ios|android`, so switching map vendor is
+a restart rather than two app-store releases — the same argument as the
+scoring model.
 
-| Value | What it means |
-|---|---|
-| `schematic` | The app's own Canvas/Shape drawing. No vendor, no key, works offline |
-| `apple` | MapKit. Free and keyless, but iOS only |
-| `google` | Maps SDK. Both platforms, billable per map load, needs a key |
+Per platform, because the platforms do not have the same options:
 
-Note that this is the *renderer*, which is a separate decision from
-`routing.mode` — where routes come from. They are separate because the
-licences treat them separately: route data from one vendor generally may
-not be drawn on another vendor's map.
+| Value | iOS | Android |
+|---|---|---|
+| `schematic` | ✓ | ✓ | 
+| `apple` | ✓ free, keyless | — MapKit does not exist here |
+| `osm` | ✓ | ✓ |
+| `google` | ✓ SDK pinned to 8.3.1 | ✓ |
+
+A caller that does not send a platform gets `schematic`, which needs no
+vendor and no key — the only answer that is right whoever is asking.
+
+### The pairing rule
+
+The renderer is a separate decision from `routing.mode`, and the two are
+**not independent**. Google's terms restrict displaying Google Maps content —
+a Routes API route included — on a non-Google map. So:
+
+| Routes | Map | |
+|---|---|---|
+| `google` | `google` | fine |
+| `google` | `apple` or `osm` | **refused at startup** |
+| `osrm` | anything | fine — OSM data is ODbL, attribution required |
+| `local` | anything | fine — straight lines are ours |
+
+The refusal is not a judgement about the terms; it is a refusal to make that
+judgement silently. `maps.allow_mixed_vendors: true` overrides it, and says
+in one line that someone read the terms and decided.
+
+If you want MapKit on iOS, `routing.mode: osrm` is the clean way to have it.
 
 ## Running it
 
@@ -307,7 +328,7 @@ A handler test caught the original version doing the wrong thing.
 
 ## Tests
 
-185 tests, no database and no network required.
+222 tests, no database and no network required.
 
 | Package | Covers |
 |---|---|

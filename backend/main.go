@@ -279,14 +279,15 @@ type HealthResponse struct {
 // vendor can only be changed through two app stores, and the two apps drift
 // in the gap. A client that asks gets the answer on its next launch.
 type ClientConfigResponse struct {
-	// MapRenderer is which map to draw: "apple" (MapKit — free and keyless,
-	// iOS only), "google" (billable per map load, both platforms) or
-	// "schematic" (the app's own Canvas drawing, no vendor at all).
+	// MapRenderer is which map to draw, resolved for the platform that
+	// asked: "apple" (MapKit — free and keyless, iOS only), "google"
+	// (billable per map load), "osm" or "schematic" (the app's own Canvas
+	// drawing, no vendor at all).
 	//
 	// A client that does not recognise the value falls back to schematic,
 	// which always works. That is why this is a string rather than an enum
 	// the apps must be rebuilt to extend.
-	MapRenderer string `json:"map_renderer" example:"schematic" enums:"apple,google,schematic"`
+	MapRenderer string `json:"map_renderer" example:"schematic" enums:"apple,google,osm,schematic"`
 	// AttributionRequired means the vendor's logo and legal notice must be
 	// visible. Non-negotiable in Apple's and Google's terms, so it travels
 	// with the renderer rather than being remembered separately.
@@ -308,15 +309,19 @@ type ClientConfigResponse struct {
 // clientConfig tells an app what this deployment expects of it.
 //
 // @Summary      Client configuration
-// @Description  The deployment-time decisions the apps need: which map to draw, where routes come from and whether they are approximate, and the walkie-talkie's range and expiry. Served rather than compiled in so switching map vendor — or turning a straight-line router into a real one — is a restart rather than two app-store releases. Carries no secret: the Maps key stays server-side, which is the point of routing through this service.
+// @Description  The deployment-time decisions the apps need: which map to draw, where routes come from and whether they are approximate, and the walkie-talkie's range and expiry. Served rather than compiled in so switching map vendor — or turning a straight-line router into a real one — is a restart rather than two app-store releases. The renderer is resolved per platform, because the platforms do not have the same options: MapKit exists only on iOS. Carries no secret: the Maps key stays server-side, which is the point of routing through this service.
 // @Tags         Meta
 // @Produce      json
+// @Param        platform  query  string  false  "Which app is asking"  Enums(ios, android)
 // @Success      200  {object}  ClientConfigResponse
 // @Router       /client-config [get]
 func clientConfig(settings config.Config) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// A caller that does not say gets the schematic drawing, which
+		// needs no vendor and no key — the only answer that is right
+		// whoever is asking.
 		httpx.JSON(w, http.StatusOK, ClientConfigResponse{
-			MapRenderer:          settings.Maps.Renderer,
+			MapRenderer:          settings.Maps.RendererFor(r.URL.Query().Get("platform")),
 			AttributionRequired:  settings.Maps.AttributionRequired,
 			RoutingProvider:      string(settings.Routing.Mode),
 			RoutesAreApproximate: settings.Routing.Mode == routing.ModeLocal,

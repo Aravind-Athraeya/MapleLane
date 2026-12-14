@@ -120,12 +120,27 @@ func Load(dir string) (Config, error) {
 			GoogleTrafficAware: v.GetBool("routing.google_traffic_aware"),
 		},
 		Maps: MapsConfig{
-			Renderer:            strings.TrimSpace(v.GetString("maps.renderer")),
+			IOSRenderer:         strings.TrimSpace(v.GetString("maps.ios_renderer")),
+			AndroidRenderer:     strings.TrimSpace(v.GetString("maps.android_renderer")),
 			AttributionRequired: v.GetBool("maps.attribution_required"),
+			AllowMixedVendors:   v.GetBool("maps.allow_mixed_vendors"),
 		},
 		Retention: RetentionConfig{
 			SweepInterval: v.GetDuration("retention.sweep_interval"),
 		},
+	}
+
+	// maps.renderer was one setting for both apps until the platforms
+	// turned out to want different answers. A config file still carrying it
+	// would be silently ignored, and the deployment would draw a map nobody
+	// chose — so it is an error rather than a shrug.
+	// Both sources: a file still naming it, and an environment variable
+	// that is no longer bound to anything and would otherwise vanish.
+	if v.IsSet("maps.renderer") || os.Getenv(EnvPrefix+"_MAPS_RENDERER") != "" {
+		return Config{}, fmt.Errorf(
+			"maps.renderer has been replaced by maps.ios_renderer and " +
+				"maps.android_renderer, because the platforms do not have the " +
+				"same options")
 	}
 
 	// The DB user defaults to the operating system user, which is what a
@@ -175,8 +190,10 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("routing.google_traffic_aware", false)
 	v.SetDefault("google.maps_key", "")
 
-	v.SetDefault("maps.renderer", "schematic")
+	v.SetDefault("maps.ios_renderer", RendererSchematic)
+	v.SetDefault("maps.android_renderer", RendererSchematic)
 	v.SetDefault("maps.attribution_required", false)
+	v.SetDefault("maps.allow_mixed_vendors", false)
 
 	v.SetDefault("retention.sweep_interval", "30s")
 }
@@ -216,8 +233,10 @@ func envOr(key, fallback string) string {
 // be able to tell which configuration is live without being handed a secret.
 func (c Config) Describe() string {
 	return fmt.Sprintf(
-		"env=%s port=%s db=%s/%s auth=%s storage=%s routing=%s maps=%s sweep=%s",
+		"env=%s port=%s db=%s/%s auth=%s storage=%s routing=%s "+
+			"maps(ios=%s android=%s) sweep=%s",
 		c.Environment, c.Server.Port, c.Database.Host, c.Database.Name,
-		c.Auth.Mode, c.Storage.Mode, c.Routing.Mode, c.Maps.Renderer,
+		c.Auth.Mode, c.Storage.Mode, c.Routing.Mode,
+		c.Maps.IOSRenderer, c.Maps.AndroidRenderer,
 		c.Retention.SweepInterval.Round(time.Second))
 }

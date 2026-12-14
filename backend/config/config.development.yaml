@@ -17,7 +17,7 @@ routing:
   mode: local
 
 maps:
-  # Keyless, so a clean checkout runs. Switch to apple on iOS to see real
-  # tiles without adding a billing account.
-  renderer: schematic
+  # Keyless, so a clean checkout runs with no account and no bill.
+  ios_renderer: schematic
+  android_renderer: schematic
   attribution_required: false

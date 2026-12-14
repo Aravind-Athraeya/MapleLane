@@ -16,7 +16,12 @@ private data class ClientConfigDto(
 class RemoteClientConfigRepository(private val client: ApiClient) : ClientConfigRepository {
 
     override suspend fun current(): ClientConfig {
-        val dto: ClientConfigDto = client.decode(client.get("client-config"))
+        // The platform is sent because the answer differs by platform:
+        // MapKit exists on iOS and not here, so one setting could not
+        // serve both apps.
+        val dto: ClientConfigDto = client.decode(
+            client.get("client-config", mapOf("platform" to "android"))
+        )
         return ClientConfig(
             mapRenderer = MapRenderer.fromWire(dto.mapRenderer),
             routingProvider = dto.routingProvider,

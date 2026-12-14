@@ -170,7 +170,7 @@ const docTemplate = `{
         },
         "/client-config": {
             "get": {
-                "description": "The deployment-time decisions the apps need: which map to draw, where routes come from and whether they are approximate, and the walkie-talkie's range and expiry. Served rather than compiled in so switching map vendor — or turning a straight-line router into a real one — is a restart rather than two app-store releases. Carries no secret: the Maps key stays server-side, which is the point of routing through this service.",
+                "description": "The deployment-time decisions the apps need: which map to draw, where routes come from and whether they are approximate, and the walkie-talkie's range and expiry. Served rather than compiled in so switching map vendor — or turning a straight-line router into a real one — is a restart rather than two app-store releases. The renderer is resolved per platform, because the platforms do not have the same options: MapKit exists only on iOS. Carries no secret: the Maps key stays server-side, which is the point of routing through this service.",
                 "produces": [
                     "application/json"
                 ],
@@ -178,6 +178,18 @@ const docTemplate = `{
                     "Meta"
                 ],
                 "summary": "Client configuration",
+                "parameters": [
+                    {
+                        "enum": [
+                            "ios",
+                            "android"
+                        ],
+                        "type": "string",
+                        "description": "Which app is asking",
+                        "name": "platform",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1373,11 +1385,12 @@ const docTemplate = `{
                     "example": false
                 },
                 "map_renderer": {
-                    "description": "MapRenderer is which map to draw: \"apple\" (MapKit — free and keyless,\niOS only), \"google\" (billable per map load, both platforms) or\n\"schematic\" (the app's own Canvas drawing, no vendor at all).\n\nA client that does not recognise the value falls back to schematic,\nwhich always works. That is why this is a string rather than an enum\nthe apps must be rebuilt to extend.",
+                    "description": "MapRenderer is which map to draw, resolved for the platform that\nasked: \"apple\" (MapKit — free and keyless, iOS only), \"google\"\n(billable per map load), \"osm\" or \"schematic\" (the app's own Canvas\ndrawing, no vendor at all).\n\nA client that does not recognise the value falls back to schematic,\nwhich always works. That is why this is a string rather than an enum\nthe apps must be rebuilt to extend.",
                     "type": "string",
                     "enum": [
                         "apple",
                         "google",
+                        "osm",
                         "schematic"
                     ],
                     "example": "schematic"
@@ -1438,11 +1451,11 @@ const docTemplate = `{
             "properties": {
                 "latitude": {
                     "type": "number",
-                    "example": 43.2086
+                    "example": 43.2026
                 },
                 "longitude": {
                     "type": "number",
-                    "example": -79.885
+                    "example": -79.8933
                 }
             }
         },

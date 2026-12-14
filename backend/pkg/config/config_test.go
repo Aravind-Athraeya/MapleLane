@@ -243,8 +243,9 @@ func TestATypoFailsClosed(t *testing.T) {
 		{"storage mode", func(c *Config) { c.Storage.Mode = storage.Mode("locl") }},
 		{"routing mode", func(c *Config) { c.Routing.Mode = routing.Mode("googel") }},
 		{"auth mode", func(c *Config) { c.Auth.Mode = auth.Mode("of") }},
-		{"maps renderer", func(c *Config) { c.Maps.Renderer = "appel" }},
-		{"maps renderer near-miss", func(c *Config) { c.Maps.Renderer = "openstreetmap" }},
+		{"ios renderer", func(c *Config) { c.Maps.IOSRenderer = "appel" }},
+		{"ios renderer near-miss", func(c *Config) { c.Maps.IOSRenderer = "openstreetmap" }},
+		{"android renderer", func(c *Config) { c.Maps.AndroidRenderer = "googel" }},
 		{"environment", func(c *Config) { c.Environment = Environment("prod") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -300,10 +301,148 @@ func TestDescribeCarriesNoSecrets(t *testing.T) {
 func TestEveryRendererIsAccepted(t *testing.T) {
 	for _, renderer := range []string{"apple", "google", "osm", "schematic"} {
 		cfg := validConfig()
-		cfg.Maps.Renderer = renderer
+		cfg.Maps.IOSRenderer = renderer
 		if err := cfg.Validate(); err != nil {
-			t.Errorf("renderer %q rejected: %v", renderer, err)
+			t.Errorf("ios renderer %q rejected: %v", renderer, err)
 		}
+	}
+	for _, renderer := range []string{"google", "osm", "schematic"} {
+		cfg := validConfig()
+		cfg.Maps.AndroidRenderer = renderer
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("android renderer %q rejected: %v", renderer, err)
+		}
+	}
+}
+
+// MapKit does not exist on Android, so asking for it there is a mistake
+// rather than a preference — and the error should say which.
+func TestAndroidCannotAskForMapKit(t *testing.T) {
+	cfg := validConfig()
+	cfg.Maps.AndroidRenderer = RendererApple
+
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("apple on Android must be refused")
+	}
+	if !strings.Contains(err.Error(), "MapKit does not exist on Android") {
+		t.Errorf("error should explain why, got %v", err)
+	}
+}
+
+// The platforms are configured separately, which is the whole point.
+func TestEachPlatformGetsItsOwnRenderer(t *testing.T) {
+	maps := MapsConfig{IOSRenderer: RendererApple, AndroidRenderer: RendererGoogle}
+
+	if got := maps.RendererFor("ios"); got != RendererApple {
+		t.Errorf("ios = %q, want apple", got)
+	}
+	if got := maps.RendererFor("android"); got != RendererGoogle {
+		t.Errorf("android = %q, want google", got)
+	}
+	if got := maps.RendererFor("IOS"); got != RendererApple {
+		t.Errorf("platform match should not be case-sensitive, got %q", got)
+	}
+	// A caller that does not say gets the one answer that is always right.
+	for _, unknown := range []string{"", "web", "watchos", "  "} {
+		if got := maps.RendererFor(unknown); got != RendererSchematic {
+			t.Errorf("platform %q = %q, want schematic", unknown, got)
+		}
+	}
+}
+
+// The licensing check. Google's terms restrict drawing Google Maps content
+// on a non-Google map, so this combination is refused rather than shipped
+// by accident.
+func TestGoogleRoutesOnANonGoogleMapAreRefused(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		ios, droid  string
+		wantRefused bool
+	}{
+		{"apple tiles on iOS", RendererApple, RendererGoogle, true},
+		{"osm tiles on Android", RendererGoogle, RendererOSM, true},
+		{"google everywhere", RendererGoogle, RendererGoogle, false},
+		// The schematic drawing shows no vendor's basemap at all, so it is
+		// not the same question and this check stays out of it.
+		{"schematic everywhere", RendererSchematic, RendererSchematic, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := validConfig()
+			cfg.Routing.Mode = routing.ModeGoogle
+			cfg.Routing.APIKey = "a-key"
+			cfg.Maps.IOSRenderer = c.ios
+			cfg.Maps.AndroidRenderer = c.droid
+
+			err := cfg.Validate()
+			if c.wantRefused && err == nil {
+				t.Error("drawing Google routes on another vendor's map must be refused")
+			}
+			if !c.wantRefused && err != nil {
+				t.Errorf("unexpected refusal: %v", err)
+			}
+		})
+	}
+}
+
+// The restriction is one-directional: OpenStreetMap data is ODbL and may
+// be drawn on anyone's map with attribution. MapKit plus OSRM is the clean
+// way to have Apple's map, and nothing should object to it.
+func TestOSRMRoutesMayBeDrawnOnAppleMaps(t *testing.T) {
+	cfg := validConfig()
+	cfg.Routing.Mode = routing.ModeOSRM
+	cfg.Maps.IOSRenderer = RendererApple
+	cfg.Maps.AndroidRenderer = RendererOSM
+
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("OSRM routes on any map are fine: %v", err)
+	}
+}
+
+// Terms interpretation is the operator's call, not this code's.
+func TestTheVendorMixCanBeAllowedDeliberately(t *testing.T) {
+	cfg := validConfig()
+	cfg.Routing.Mode = routing.ModeGoogle
+	cfg.Routing.APIKey = "a-key"
+	cfg.Maps.IOSRenderer = RendererApple
+	cfg.Maps.AllowMixedVendors = true
+
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("an explicit opt-out should be honoured: %v", err)
+	}
+}
+
+// A config file still carrying the old single setting would be silently
+// ignored, and the deployment would draw a map nobody chose.
+func TestTheOldSingleRendererSettingIsRefused(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("MAPLELANE_MAPS_RENDERER", "google")
+
+	_, err := Load(configDir(t))
+	if err == nil {
+		t.Fatal("maps.renderer is gone; a config still setting it must not boot")
+	}
+	if !strings.Contains(err.Error(), "maps.ios_renderer") {
+		t.Errorf("the error should name the replacement, got %v", err)
+	}
+}
+
+// The same, from a config file rather than the environment — the likelier
+// way an old setting survives an upgrade.
+func TestTheOldSettingIsRefusedFromAFileToo(t *testing.T) {
+	clearEnv(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"),
+		[]byte("maps:\n  renderer: google\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Load(dir)
+	if err == nil {
+		t.Fatal("a config file still setting maps.renderer must not boot")
+	}
+	if !strings.Contains(err.Error(), "maps.ios_renderer") {
+		t.Errorf("the error should name the replacement, got %v", err)
 	}
 }
 
@@ -322,7 +461,7 @@ func validConfig() Config {
 		Auth:        AuthConfig{Mode: auth.ModeOff, TokenTTL: time.Hour},
 		Storage:     storage.Config{Mode: storage.ModeLocal, LocalPath: "var/footage"},
 		Routing:     routing.Config{Mode: routing.ModeLocal, Region: "ca"},
-		Maps:        MapsConfig{Renderer: "schematic"},
+		Maps:        MapsConfig{IOSRenderer: RendererSchematic, AndroidRenderer: RendererSchematic},
 		Retention:   RetentionConfig{SweepInterval: 30 * time.Second},
 	}
 }

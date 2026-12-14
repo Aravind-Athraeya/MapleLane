@@ -27,7 +27,12 @@ public struct RemoteRoutingRepository: RoutingRepository {
     }
 
     public func clientConfig() async throws -> ClientConfig {
-        let response: ClientConfigDTO = try await client.get("client-config")
+        // The platform is sent because the answer differs by platform:
+        // MapKit exists here and not on Android, so one setting could not
+        // serve both apps.
+        let response: ClientConfigDTO = try await client.get(
+            "client-config",
+            query: [URLQueryItem(name: "platform", value: "ios")])
         return ClientConfig(
             mapRenderer: MapRenderer(wireName: response.mapRenderer),
             routingProvider: response.routingProvider,

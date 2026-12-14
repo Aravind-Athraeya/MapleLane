@@ -79,19 +79,36 @@ routing:
   google_traffic_aware: false
 
 maps:
-  # Which map the *apps* draw: apple | osm | google | schematic.
+  # Which map each app draws. Resolved per platform at /client-config,
+  # because the platforms do not have the same options.
   #
-  # The service does not use this. It is served to the clients, so switching
-  # map vendor is a restart rather than two app-store releases — the same
-  # argument as the scoring model.
+  #   schematic  the app's own Canvas drawing. No vendor, no key, offline.
+  #   apple      MapKit. Free and keyless — iOS only.
+  #   osm        OpenStreetMap tiles. Free, both platforms, needs
+  #              attribution and its own tile host above dev volumes.
+  #   google     Maps SDK. Both platforms. Map loads are free; the key is
+  #              what has to exist. On iOS the SDK is pinned to 8.3.1,
+  #              the last release that builds with Xcode 14.
   #
-  #   schematic  the Canvas/Shape drawing. No vendor, no key, works offline.
-  #   apple      MapKit. Free and keyless, but iOS only.
-  #   osm        OpenStreetMap tiles. Free, both platforms, needs attribution
-  #              and — above development volumes — your own tile server.
-  #   google     Maps SDK. Both platforms, billable per map load, needs a key.
-  renderer: schematic
+  # The service does not use these itself — it serves them, so switching
+  # vendor is a restart rather than two app-store releases.
+  ios_renderer: schematic
+  android_renderer: schematic
   attribution_required: false
+
+  # Drawing one vendor's routes on another vendor's map.
+  #
+  # Google's terms restrict displaying Google Maps content — a Routes API
+  # route included — on a non-Google map. With routing.mode=google, the
+  # service refuses an apple or osm renderer unless this is set, because
+  # that is a licensing decision and it should be made deliberately rather
+  # than inherited from a default.
+  #
+  # The restriction is one-directional: OpenStreetMap data is ODbL, so
+  # routing.mode=osrm may be drawn on any map, including Apple's, with
+  # attribution. If you want MapKit on iOS, that pairing is the clean way
+  # to have it.
+  allow_mixed_vendors: false
 
 retention:
   # How often the footage sweeper runs. Deliberately shorter than the

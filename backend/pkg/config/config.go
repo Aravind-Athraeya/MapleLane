@@ -93,15 +93,66 @@ type AuthConfig struct {
 // decision rather than a release. This is the same argument as the scoring
 // model: the client renders what the service decides, and a change here
 // reaches both apps on a restart instead of through two app stores.
+//
+// Per platform, because the platforms do not have the same options. MapKit
+// exists only on iOS and is free there; Google is the only vendor that
+// looks identical on both. A single setting forced one compromise on both
+// apps, which is the wrong shape for a decision that genuinely differs.
 type MapsConfig struct {
-	// Renderer is what draws the tiles on the phone: "apple" (MapKit, free,
-	// iOS only), "osm" (OpenStreetMap tiles, free, both platforms),
-	// "google" (billable per map load) or "schematic" (the Canvas/Shape
-	// drawing that needs no vendor at all).
-	Renderer string
+	// IOSRenderer is "apple" (MapKit — free, keyless, iOS only), "google",
+	// "osm" or "schematic".
+	IOSRenderer string
+	// AndroidRenderer is "google", "osm" or "schematic". Not "apple":
+	// MapKit does not exist on Android.
+	AndroidRenderer string
 	// AttributionRequired tells a client it must show the vendor's logo and
-	// legal notice. True for Google and Apple; false for schematic.
+	// legal notice. True for every vendor; false for schematic.
 	AttributionRequired bool
+	// AllowMixedVendors permits drawing one vendor's routes on another
+	// vendor's map.
+	//
+	// Off by default and checked at startup. Google's terms restrict
+	// displaying Google Maps content on a non-Google map, so pairing
+	// routing.mode=google with an Apple or OpenStreetMap renderer is a
+	// licensing question rather than a technical one. The service refuses
+	// that combination rather than letting it ship by accident; setting
+	// this says you have read the terms and decided, which is a decision
+	// this code is not in a position to make for you.
+	AllowMixedVendors bool
+}
+
+// RendererFor resolves the renderer a platform should use.
+//
+// An unknown platform gets the schematic drawing: it needs no vendor, no
+// key and no network, so it is the only answer that is always correct.
+func (m MapsConfig) RendererFor(platform string) string {
+	switch strings.ToLower(strings.TrimSpace(platform)) {
+	case "ios":
+		return m.IOSRenderer
+	case "android":
+		return m.AndroidRenderer
+	default:
+		return RendererSchematic
+	}
+}
+
+// The renderers a client can be told to draw.
+const (
+	RendererApple     = "apple"
+	RendererGoogle    = "google"
+	RendererOSM       = "osm"
+	RendererSchematic = "schematic"
+)
+
+// vendorTiles are the renderers that draw a third party's basemap.
+//
+// The schematic drawing is deliberately not here: it shows no vendor's
+// tiles at all. Whether a route may be drawn on it is a question about the
+// route's licence rather than about anyone else's map.
+var vendorTiles = map[string]bool{
+	RendererApple:  true,
+	RendererGoogle: true,
+	RendererOSM:    true,
 }
 
 // RetentionConfig is how long footage lives. The domain holds the defaults;
@@ -144,18 +195,65 @@ func (c Config) Validate() error {
 		return fmt.Errorf("auth.mode=required needs MAPLELANE_AUTH_SECRET")
 	}
 
-	switch c.Maps.Renderer {
-	case "apple", "google", "osm", "schematic":
+	switch c.Maps.IOSRenderer {
+	case RendererApple, RendererGoogle, RendererOSM, RendererSchematic:
 	default:
 		return fmt.Errorf(
-			"unknown maps.renderer %q, expected apple, google, osm or schematic",
-			c.Maps.Renderer)
+			"unknown maps.ios_renderer %q, expected apple, google, osm or schematic",
+			c.Maps.IOSRenderer)
+	}
+	switch c.Maps.AndroidRenderer {
+	case RendererGoogle, RendererOSM, RendererSchematic:
+	case RendererApple:
+		return fmt.Errorf(
+			"maps.android_renderer cannot be apple — MapKit does not exist on Android")
+	default:
+		return fmt.Errorf(
+			"unknown maps.android_renderer %q, expected google, osm or schematic",
+			c.Maps.AndroidRenderer)
+	}
+
+	if err := c.checkVendorMix(); err != nil {
+		return err
 	}
 
 	if err := validateStorage(c.Storage); err != nil {
 		return err
 	}
 	return validateRouting(c.Routing)
+}
+
+// checkVendorMix refuses to draw one vendor's routes on another's map.
+//
+// Google's terms restrict displaying Google Maps content — which includes
+// a route from the Routes API — on a non-Google map. Pairing
+// routing.mode=google with an Apple or OpenStreetMap renderer is therefore
+// a licensing decision, and one made by whoever reads the terms, not by a
+// default nobody revisits. The service refuses it unless told otherwise.
+//
+// The check runs the other way too: OpenStreetMap data is ODbL and may be
+// drawn anywhere with attribution, so osrm routes on any map are fine and
+// nothing here objects.
+func (c Config) checkVendorMix() error {
+	if c.Routing.Mode != routing.ModeGoogle || c.Maps.AllowMixedVendors {
+		return nil
+	}
+
+	for _, pair := range []struct{ setting, renderer string }{
+		{"maps.ios_renderer", c.Maps.IOSRenderer},
+		{"maps.android_renderer", c.Maps.AndroidRenderer},
+	} {
+		if vendorTiles[pair.renderer] && pair.renderer != RendererGoogle {
+			return fmt.Errorf(
+				"routing.mode=google with %s=%s draws Google routes on a "+
+					"non-Google map, which Google's terms restrict. Use "+
+					"routing.mode=osrm for that platform's map, set %s=google, "+
+					"or set maps.allow_mixed_vendors=true if you have read the "+
+					"terms and decided otherwise",
+				pair.setting, pair.renderer, pair.setting)
+		}
+	}
+	return nil
 }
 
 func validateStorage(cfg storage.Config) error {

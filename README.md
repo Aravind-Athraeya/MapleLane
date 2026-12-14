@@ -18,7 +18,7 @@ It is two things on top of a map:
 
 | Path | What it holds |
 |---|---|
-| [`backend/`](backend/) | The Go service. chi, Postgres, Swagger, Viper config, 185 tests |
+| [`backend/`](backend/) | The Go service. chi, Postgres, Swagger, Viper config, 222 tests |
 | [`ios/`](ios/) | The iOS app. SwiftUI, Clean Architecture, 64 tests |
 | [`android/`](android/) | The Android app. Jetpack Compose, three Gradle modules, 47 tests |
 
@@ -52,11 +52,19 @@ collision stops uploading at exactly the moment its last segments become
 evidence. So silence is the crash signal: if a drive goes quiet mid-session,
 its footage is pinned rather than swept, and kept for 72 hours.
 
-**Maps are four renderers behind one setting.** `maps.renderer` is served to
-the apps at `/client-config`, so switching vendor is a restart rather than
-two app-store releases. Schematic and OpenStreetMap need nothing; Apple
-MapKit needs nothing on iOS; Google needs a key, and on iOS is pinned to
-SDK 8.3.1 — the last release that builds with Xcode 14.
+**Maps are four renderers, chosen per platform.** `maps.ios_renderer` and
+`maps.android_renderer` are served to the apps at `/client-config`, so
+switching vendor is a restart rather than two app-store releases. Per
+platform because the options differ: MapKit is free and keyless but exists
+only on iOS, where the Google SDK is pinned to 8.3.1 — the last release
+that builds with Xcode 14.
+
+The renderer and the router are chosen together, not separately. Google's
+terms restrict drawing Google route data on a non-Google map, so the
+service refuses `routing.mode: google` alongside an Apple or OpenStreetMap
+renderer unless `maps.allow_mixed_vendors` says someone read the terms and
+decided. OpenStreetMap routing carries no such restriction, which makes
+`osrm` the clean way to have MapKit on iOS.
 
 **Navigation** scores candidate routes against the hourly collision
 distribution rather than only distance, so the quickest route and the one that
@@ -203,13 +211,13 @@ and both apps show it the moment the service restarts.
 
 ## Tests
 
-296 across three languages, none of which needs a simulator, an emulator, a
+352 across three languages, none of which needs a simulator, an emulator, a
 device or a database.
 
 ```bash
-cd backend  && make test                                     # 185
-cd ios      && xcodebuild -scheme MapleLaneTests ... test    #  64
-cd android  && ./gradlew test                                #  47
+cd backend  && make test                                     # 222
+cd ios      && xcodebuild -scheme MapleLaneTests ... test    #  76
+cd android  && ./gradlew test                                #  54
 ```
 
 Three figures are pinned identically in all three, so a drift between a client
