@@ -265,7 +265,7 @@ const SweepInterval = 30 * time.Second
 // HealthResponse reports whether the service can serve.
 type HealthResponse struct {
 	Status   string `json:"status" example:"ok"`
-	Version  string `json:"version" example:"0.3.0"`
+	Version  string `json:"version" example:"0.4.0"`
 	Database string `json:"database" example:"ok"`
 } // @name HealthResponse
 
@@ -280,7 +280,7 @@ type HealthResponse struct {
 // @Router       /healthz [get]
 func healthz(database interface{ PingContext(context.Context) error }) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		response := HealthResponse{Status: "ok", Version: "0.3.0", Database: "ok"}
+		response := HealthResponse{Status: "ok", Version: "0.4.0", Database: "ok"}
 		status := http.StatusOK
 
 		if err := database.PingContext(r.Context()); err != nil {

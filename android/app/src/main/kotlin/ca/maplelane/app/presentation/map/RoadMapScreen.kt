@@ -3,6 +3,7 @@ package ca.maplelane.app.presentation.map
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -37,9 +38,12 @@ fun RoadMapScreen(
 ) {
     var drivers by remember { mutableStateOf<List<NearbyDriver>>(emptyList()) }
     var hotspots by remember { mutableStateOf<List<CollisionHotspot>>(emptyList()) }
-    val here = Coordinate.MOUNT_HOPE
+    // Where the phone is, not where Hamilton is. Falls back to Mount Hope
+    // when there is no fix, and the banner below says so.
+    val location = dependencies.location
+    val here = location?.rememberStablePosition() ?: Coordinate.MOUNT_HOPE
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(here) {
         drivers = dependencies.fetchNearbyDrivers(coordinate = here)
         hotspots = dependencies.fetchCollisionHotspots()
     }
@@ -63,6 +67,22 @@ fun RoadMapScreen(
                 .background(Palette.Asphalt800)
         ) {
             SchematicMap(here, drivers, hotspots, Modifier.fillMaxSize())
+
+            // A map that quietly shows the wrong city looks exactly like one
+            // that is right, so the absence of a fix is stated rather than
+            // implied.
+            if (location?.isUsingFallback != false) {
+                Text(
+                    "No location fix — showing Mount Hope",
+                    fontSize = 12.sp,
+                    color = Palette.Paint,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(Spacing.s)
+                        .background(Palette.Asphalt700, RoundedCornerShape(12.dp))
+                        .padding(horizontal = Spacing.m, vertical = 6.dp)
+                )
+            }
         }
 
         Column(

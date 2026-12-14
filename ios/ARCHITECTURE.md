@@ -241,7 +241,7 @@ bundle. There is no `TEST_HOST`, so tests do not launch the app. Note that
 `AppDependencies.preview()` lives in `App/` and the stubs it uses live in
 `Data/Stub/`.
 
-33 tests across four files:
+64 tests across eight files:
 
 | File | What it protects |
 |---|---|
@@ -250,6 +250,9 @@ bundle. There is no `TEST_HOST`, so tests do not launch the app. Note that
 | `DriverCacheTests` | That a cached score round-trips and is replayed, never recomputed |
 | `DrivingHistoryTests` | Local validation, including the G1-for-a-decade contradiction |
 | `CoordinateTests` | Distance maths, pinned against the figure the service computes |
+| `ProfileViewModelTests` | What the Profile screen shows, and that it never invents a score |
+| `DriveSessionTests` | That the pseudonym does not outlive the drive |
+| `LocationTests` | That the screens follow the phone, and say so when they cannot |
 
 The scoring, severity and advisory tests moved to
 `backend/pkg/domain`, with the logic they protect. Three figures are pinned
@@ -257,10 +260,12 @@ identically on both sides so a drift fails in whichever suite runs first: the
 worked example scores **62**, Mount Hope to Upper James & Rymal is **6598 m**,
 and that hotspot peaks **16:00–18:00 with 11 collisions**.
 
-Not covered yet: ViewModels and views. The ViewModels take dependencies through
-`init`, so adding those tests means constructing an `AppDependencies` with the
-`Stub/` repositories and asserting on `@Published` values — which is now a
-two-line setup, since the stubs exist.
+The ViewModel tests this file listed as a next step from v0.2.0 exist as of
+v0.4.0. They were a two-line setup once the `Stub/` repositories were there,
+which is the argument for having built those rather than letting previews
+reach for the live service.
+
+Not covered yet: the views themselves.
 
 ## Next steps, in the order worth doing them
 
@@ -268,14 +273,15 @@ two-line setup, since the stubs exist.
    rather than a release: write it into `backend/pkg/db/migration` and both
    apps see it on restart. Decide the Ontario source, the licence, and the
    refresh cadence.
-2. **Core Location.** Your position is hard-coded to Mount Hope. The
-   `Info.plist` usage string is already there, and the service already takes
-   `lat` and `lon` on every endpoint that needs them.
-3. **ViewModel tests**, starting with `ProfileViewModel`. The `Stub/`
-   repositories make this cheap now.
-4. **Broadcast your own position.** The service has a `driver_positions` table
-   with an expiry, but no endpoint writes to it — the five drivers around you
-   are still seeded. This is what makes the social half real.
+2. **Camera capture for the dash cam.** The service already segments, rolls,
+   pins and deletes; what is missing is the half that records. Needs a
+   physical phone, and needs the client-side encryption written first — the
+   service is meant to hold footage it cannot read.
+3. **A voice channel for the walkie-talkie.** The six phrases work today and
+   are deliberately not a microphone. Live voice, if it happens, goes phone to
+   phone between two drivers who both accepted it, not through the service.
+4. **Google Maps.** Both the Directions provider and the map tiles are behind
+   an interface already; both need a billable key.
 5. **Split into local Swift packages.** `Sources/Domain` becomes a package that
    physically cannot import SwiftUI, so the compiler enforces the rule the
    folder structure currently only suggests. Android already has this via

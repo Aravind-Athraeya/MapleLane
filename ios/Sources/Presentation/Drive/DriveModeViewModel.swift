@@ -12,10 +12,29 @@ public final class DriveModeViewModel: ObservableObject {
     @Published public private(set) var state: ViewState<DriveSituation> = .idle
 
     private let loadSituation: LoadDriveSituationUseCase
-    private let position: Coordinate = .mountHope
+    private let location: LocationService
+
+    /// Where the phone is. Drive mode asks the service about *this* junction,
+    /// so a constant here would advise the driver about a road they are not on.
+    @Published public private(set) var position: Coordinate
+
+    /// True while `position` is the Mount Hope default rather than a real fix.
+    public var isUsingFallback: Bool { location.isUsingFallback }
 
     public init(dependencies: AppDependencies) {
         self.loadSituation = dependencies.loadDriveSituation
+        self.location = dependencies.location
+        self.position = dependencies.location.bestEffort
+
+        location.onUpdate { [weak self] coordinate in
+            guard let self else { return }
+            let moved = self.position.distance(to: coordinate)
+            self.position = coordinate
+            // Fifty metres, half the map's threshold: an advisory about the
+            // junction behind you is worse than a redundant request.
+            guard moved >= 50 || self.state.value == nil else { return }
+            Task { await self.load() }
+        }
     }
 
     public var situation: DriveSituation? { state.value }

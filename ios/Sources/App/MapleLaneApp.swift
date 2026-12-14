@@ -14,6 +14,13 @@ struct MapleLaneApp: App {
                 // Asphalt is the design, not a system preference. This app is
                 // looked at behind a windshield, frequently at night.
                 .preferredColorScheme(.dark)
+                // Ask once, at launch, and start delivering fixes. Here
+                // rather than in a view model because permission is a
+                // property of the app, not of whichever screen opened first.
+                .task {
+                    dependencies.location.requestAuthorization()
+                    dependencies.location.start()
+                }
         }
     }
 }

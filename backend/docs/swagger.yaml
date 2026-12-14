@@ -209,7 +209,7 @@ definitions:
         example: ok
         type: string
       version:
-        example: 0.3.0
+        example: 0.4.0
         type: string
     type: object
   HistoryRequest:

@@ -14,7 +14,7 @@ It is two things on top of a map:
    learner is forgiven for the mistakes learners make. Ontario has graduated
    licensing but no visible signal. Maple Lane is that plate, made mutual.
 
-Version 0.3.0. The design prototype this was built from is in
+Version 0.4.0. The design prototype this was built from is in
 [docs/prototype.md](docs/prototype.md).
 
 **This app needs the backend running.** The scoring model, collision history,
@@ -177,7 +177,7 @@ Valid values: `profile`, `map`, `drive`, `insights`. Compiled out of release bui
 
 ## Current limitations
 
-Deliberate for v0.3.0, not oversights:
+Deliberate for v0.4.0, not oversights:
 
 - **The backend must be running.** With no service there is no score, because
   the app cannot compute one. Profile shows the last cached score labelled as
@@ -189,11 +189,16 @@ Deliberate for v0.3.0, not oversights:
   the counts in the seed migration are placeholders. Every hotspot now carries
   `is_placeholder: true`, so the disclaimer is a fact per row rather than a
   blanket assumption.
-- **No GPS.** Your position is hard-coded to Mount Hope. Core Location is not
-  wired up, though the `Info.plist` already carries the usage string and every
-  endpoint already takes `lat` and `lon`.
+- **No camera or microphone yet.** The service stores, rolls and pins dash cam
+  footage, and carries the walkie-talkie's six phrases, but nothing on this
+  side records video or opens a voice channel. That work needs a physical
+  phone; a simulator has nothing to film.
+- **No Google Maps.** Routes are scored and returned by the service, but the
+  map on screen is still MapKit. The Directions provider and the map tiles
+  both need a billable API key.
 - **Nearby drivers are seeded, not live.** The service has a `driver_positions`
-  table with an expiry, but nothing writes to it yet — the five drivers around
+  table with an expiry, and Drive mode now writes to it, but the five drivers
+  around
   you are still fixtures, now held server-side.
 - **Cleartext HTTP to localhost.** Fine for a simulator. Not fine the moment
   this leaves one.

@@ -18,14 +18,69 @@ It is two things on top of a map:
 
 | Path | What it holds |
 |---|---|
-| [`backend/`](backend/) | The Go service. chi, Postgres, Swagger, 88 tests |
-| [`ios/`](ios/) | The iOS app. SwiftUI, Clean Architecture, 33 tests |
-| [`android/`](android/) | The Android app. Jetpack Compose, three Gradle modules, 27 tests |
+| [`backend/`](backend/) | The Go service. chi, Postgres, Swagger, 173 tests |
+| [`ios/`](ios/) | The iOS app. SwiftUI, Clean Architecture, 64 tests |
+| [`android/`](android/) | The Android app. Jetpack Compose, three Gradle modules, 47 tests |
 
 Start with [`backend/README.md`](backend/README.md) — as of v0.3.0 it is where
 the product's decisions live. [`ios/ARCHITECTURE.md`](ios/ARCHITECTURE.md)
 covers how the client layering works and why;
 [`android/README.md`](android/README.md) covers where the two apps differ.
+
+## v0.4.0: the drive
+
+v0.3.0 moved the thinking to the service. v0.4.0 adds the things that only
+make sense while the car is actually moving, and the privacy work that each
+of them needed before it could ship.
+
+**A drive session, not an account.** Starting a drive mints a pseudonym that
+expires in four hours. Other drivers see "the silver sedan", never an id that
+means anything tomorrow. This replaced a stable driver UUID on the wire: a
+follower never needs to know *who* you are, only that today's car is
+yesterday's car, so a constant handle is a tracking handle however it is
+encrypted. Rotating it per drive is the fix; nothing else was.
+
+**Dash cam, with nothing kept.** The phone uploads five-minute segments
+continuously and the service keeps the last three — fifteen minutes, rolling.
+A fourth arriving deletes the oldest, bytes and row together. There is no
+permanent history, which is the point: footage that is never retained cannot
+be subpoenaed, breached or sold.
+
+The exception is the one that matters. A rolling delete would erase a
+collision fifteen minutes after it happened, and a phone destroyed in that
+collision stops uploading at exactly the moment its last segments become
+evidence. So silence is the crash signal: if a drive goes quiet mid-session,
+its footage is pinned rather than swept, and kept for 72 hours.
+
+**Navigation** scores candidate routes against the hourly collision
+distribution rather than only distance, so the quickest route and the one that
+avoids the junction that crashes at 5pm can be told apart. The provider is an
+interface; the straight-line implementation runs with no API key, and Google
+Directions drops in behind it when there is one.
+
+**The walkie-talkie is not a microphone.** Six fixed phrases — "after you",
+"go ahead", "I'm waiting" and three more — carried 150 m, expiring after 30
+seconds. No free-text field anywhere: a client sends a kind and the service
+supplies the words. That is the moderation model rather than a simplification.
+There is nothing to filter and nothing to report, because the whole vocabulary
+was chosen in advance. It exists for the four-way stop where both drivers are
+waving each other on and neither moves.
+
+**Real positions.** Both apps had a `Coordinate.mountHope` constant standing
+in for GPS, so every driver in Ontario was advised about one junction in
+Hamilton. Both now follow the phone, re-asking the service when it has
+actually moved, and both say "no location fix" on screen rather than
+presenting the default as an answer.
+
+**Auth is built and switched off.** Ed25519 device keys and short-lived HS256
+tokens, behind `MAPLELANE_AUTH_MODE`. `off` for development, `required` in
+production, and a typo fails closed rather than open. First enrolment is open;
+rotating a key requires proving you hold the current one.
+
+**Storage has two modes.** `local` writes to disk inside the backend folder —
+the default, nothing to configure and nothing to pay for. `s3` is the same
+interface against a bucket. Development costs nothing until there is a reason
+for it to cost something.
 
 ## v0.3.0: the backend decides
 
@@ -119,9 +174,10 @@ grepped for the number of a driver who scores 100.
 
 ## Status
 
-Version 0.3.0. All three builds compile, run and are tested. Still not usable
-in a car: there is no GPS, and every collision figure is an invented
-placeholder. The intersections are real Hamilton locations and the hourly
+Version 0.4.0. All three builds compile, run and are tested, and both apps now
+read real GPS. Still not usable in a car: every collision figure is an invented
+placeholder, and the dash cam and walkie-talkie exist as a service with no
+camera or microphone wired to them yet — that work needs a physical phone. The intersections are real Hamilton locations and the hourly
 distribution matches the real weekday afternoon peak, but the counts are not
 official records — and now every hotspot says so in a field, not just in a
 README, so a partial import of real data can retire the disclaimer row by row.
@@ -133,13 +189,13 @@ and both apps show it the moment the service restarts.
 
 ## Tests
 
-148 across three languages, none of which needs a simulator, an emulator, a
+284 across three languages, none of which needs a simulator, an emulator, a
 device or a database.
 
 ```bash
-cd backend  && make test                                    #  88
-cd ios      && xcodebuild -scheme MapleLaneTests ... test    #  33
-cd android  && ./gradlew :domain:test :data:test             #  27
+cd backend  && make test                                     # 173
+cd ios      && xcodebuild -scheme MapleLaneTests ... test    #  64
+cd android  && ./gradlew test                                #  47
 ```
 
 Three figures are pinned identically in all three, so a drift between a client

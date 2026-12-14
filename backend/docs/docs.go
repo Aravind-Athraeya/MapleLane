@@ -1512,7 +1512,7 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "string",
-                    "example": "0.3.0"
+                    "example": "0.4.0"
                 }
             }
         },

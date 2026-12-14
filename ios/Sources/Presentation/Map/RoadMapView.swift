@@ -41,6 +41,11 @@ public struct RoadMapView: View {
                     }
                 }
                 .ignoresSafeArea(edges: .top)
+                .overlay(alignment: .top) {
+                    if viewModel.isUsingFallback {
+                        locationNotice
+                    }
+                }
 
                 bottomPanel
             }
@@ -65,6 +70,19 @@ public struct RoadMapView: View {
             }
             .task { await viewModel.load() }
         }
+    }
+
+    /// Says the map is not centred on the driver.
+    ///
+    /// A map that quietly shows the wrong city looks exactly like one that is
+    /// right, so the absence of a fix has to be stated rather than implied.
+    private var locationNotice: some View {
+        Text("No location fix — showing Mount Hope")
+            .font(.footnote)
+            .padding(.horizontal, Theme.Spacing.m)
+            .padding(.vertical, Theme.Spacing.s)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.top, Theme.Spacing.s)
     }
 
     // MARK: Bottom panel

@@ -30,12 +30,18 @@ import ca.maplelane.domain.valueobjects.ExperienceBand
 @Composable
 fun DriveScreen(dependencies: AppDependencies, modifier: Modifier = Modifier) {
     var situation by remember { mutableStateOf<DriveSituation?>(null) }
-    LaunchedEffect(Unit) {
+
+    // Fifty metres, half the map's threshold: an advisory about the junction
+    // behind you is worse than a redundant request.
+    val here = dependencies.location?.rememberStablePosition(thresholdMetres = 50.0)
+        ?: Coordinate.MOUNT_HOPE
+
+    LaunchedEffect(here) {
         // Deliberately no "road clear" fallback on failure. An app that invents
         // reassurance when it cannot see the road is worse than one that admits
         // it cannot see the road.
         situation = runCatching {
-            dependencies.loadDriveSituation(Coordinate.MOUNT_HOPE)
+            dependencies.loadDriveSituation(here)
         }.getOrNull()
     }
 

@@ -66,8 +66,10 @@ This is stricter than the iOS build, where the same rule is enforced by folder
 convention and a grep. Here the compiler does it. That split is the step
 [`../ios/ARCHITECTURE.md`](../ios/ARCHITECTURE.md) lists as iOS's next move.
 
-The practical payoff: `./gradlew :domain:test :data:test` runs 27 tests in
+The practical payoff: `./gradlew :domain:test :data:test` runs 36 tests in
 about a second with no Android SDK, no emulator, no device and no network.
+The remaining 11 live in `:app`, because `ProfileState` is the one piece of
+screen logic worth pinning and it sits above the module boundary.
 
 `:data` stays a plain Kotlin library too, which is why HTTP goes through
 `java.net.HttpURLConnection` rather than OkHttp or Retrofit: five kinds of
@@ -85,7 +87,11 @@ SharedPreferences-backed cache lives in `:app` for the same reason — it needs
 | `CoordinateTest` | domain | Distance maths |
 | `ApiContractTest` | data | That the service's responses decode into the right domain values |
 
-27 tests, down from 45. `RoadScoreTest`, `CollisionHotspotTest`,
+47 tests, up from 27 in v0.3.0: `DriveSessionTest` covers the drive pseudonym
+and `ProfileStateTest` covers what the Profile screen shows, mirroring the
+iOS suite case for case.
+
+`RoadScoreTest`, `CollisionHotspotTest`,
 `DriveSituationTest`, `SeedDataTest` and `UseCaseTest` moved to
 `backend/pkg/domain` and `backend/pkg/db` along with the logic and the seed
 data they protected — they assert the same worked examples there, in Go.
@@ -147,10 +153,14 @@ Same as iOS, and for the same reasons:
 - **All collision figures are invented.** Real Hamilton intersections, real
   weekday-afternoon shape, placeholder counts. Every hotspot now carries
   `isPlaceholder`, so it is a fact per row rather than a blanket assumption.
-- **No GPS.** Position is hard-coded to Mount Hope, though every endpoint
-  already takes `lat` and `lon`.
+- **No camera or microphone yet.** The service stores, rolls and pins dash cam
+  footage and carries the walkie-talkie's six phrases, but nothing here records
+  video or opens a voice channel. That needs a physical phone.
+- **No Google Maps.** The schematic Canvas map is still the map. Routes are
+  scored by the service; drawing them on Google tiles needs a billable key.
 - **Nearby drivers are seeded**, not live. The service has a `driver_positions`
-  table with an expiry, but nothing writes to it yet.
+  table with an expiry, and Drive mode writes to it, but the five drivers
+  around you are still seed rows.
 - **Cleartext HTTP to 10.0.2.2.** Scoped to that host, but still cleartext.
 - **No instrumented tests.** The 27 here are JVM tests. UI tests would need an
   emulator, and this machine is a 2015 Intel MacBook.
