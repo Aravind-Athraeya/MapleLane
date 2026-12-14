@@ -51,12 +51,32 @@ s3:
   endpoint: ""
 
 routing:
-  # local | google. Local draws a straight line and needs no key, so route
-  # scoring, hotspot matching and arrival times all run and are testable
-  # without a billable account.
+  # local | osrm | google.
+  #
+  #   local   straight lines. No key, no network. Everything above it —
+  #           hotspot matching, arrival times, comparison — runs and is
+  #           testable, and the response says the geometry is approximate.
+  #   osrm    real roads over OpenStreetMap. No key, no per-request cost.
+  #           Point osrm_url at your own instance; empty means the public
+  #           demo server, which is for development only.
+  #   google  the Routes API. Needs MAPLELANE_GOOGLE_MAPS_KEY and a billing
+  #           account. Directions API is legacy; this uses Routes.
   mode: local
-  # Biases geocoding and routing results. "ca" for Canada.
+  # Biases routing results. "ca" for Canada.
   region: ca
+  osrm_url: ""
+
+  # Live traffic — and Google's Pro tier with it.
+  #
+  # Leave this false unless traffic is worth the money. Google bills
+  # Compute Routes by what the request asks for: basic requests are
+  # Essentials (10,000 free per month, then $5 per 1,000), and asking for
+  # traffic moves the same request to Pro (5,000 free, then $10 per 1,000).
+  # Half the free calls at double the rate.
+  #
+  # Google's own sample request sets TRAFFIC_AWARE, so this default is the
+  # one line standing between a copied snippet and a 2x bill.
+  google_traffic_aware: false
 
 maps:
   # Which map the *apps* draw: apple | osm | google | schematic.

@@ -20,6 +20,7 @@ import ca.maplelane.app.designsystem.*
 import ca.maplelane.domain.entities.CollisionHotspot
 import ca.maplelane.domain.entities.NearbyDriver
 import ca.maplelane.domain.valueobjects.Coordinate
+import ca.maplelane.domain.valueobjects.MapRenderer
 import ca.maplelane.domain.valueobjects.ExperienceBand
 
 /**
@@ -42,6 +43,14 @@ fun RoadMapScreen(
     // when there is no fix, and the banner below says so.
     val location = dependencies.location
     val here = location?.rememberStablePosition() ?: Coordinate.MOUNT_HOPE
+
+    // Which map this deployment wants drawn. Falls back to schematic until
+    // the service answers, so the screen is never blank waiting on config.
+    var renderer by remember { mutableStateOf(MapRenderer.SCHEMATIC) }
+    LaunchedEffect(Unit) {
+        renderer = runCatching { dependencies.clientConfigRepository.current() }
+            .getOrNull()?.mapRenderer ?: MapRenderer.SCHEMATIC
+    }
 
     LaunchedEffect(here) {
         drivers = dependencies.fetchNearbyDrivers(coordinate = here)
@@ -66,12 +75,20 @@ fun RoadMapScreen(
                 .fillMaxWidth()
                 .background(Palette.Asphalt800)
         ) {
-            SchematicMap(here, drivers, hotspots, Modifier.fillMaxSize())
+            when (renderer) {
+                MapRenderer.GOOGLE ->
+                    GoogleRoadMap(here, drivers, hotspots, Modifier.fillMaxSize())
+                // Schematic, Apple (which does not exist here) and
+                // OpenStreetMap all land on the app's own drawing for now:
+                // OSM tiles on Android need a tile source of their own,
+                // which is a deployment decision rather than a code one.
+                else -> SchematicMap(here, drivers, hotspots, Modifier.fillMaxSize())
+            }
 
             // A map that quietly shows the wrong city looks exactly like one
             // that is right, so the absence of a fix is stated rather than
             // implied.
-            if (location?.isUsingFallback != false) {
+            if (renderer != MapRenderer.GOOGLE && location?.isUsingFallback != false) {
                 Text(
                     "No location fix — showing Mount Hope",
                     fontSize = 12.sp,

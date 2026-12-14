@@ -104,3 +104,8 @@ interface DriveSessionRepository {
     /** The session currently in progress, if any. */
     suspend fun current(): DriveSession?
 }
+
+/** Where the deployment's client configuration comes from. */
+interface ClientConfigRepository {
+    suspend fun current(): ca.maplelane.domain.valueobjects.ClientConfig
+}

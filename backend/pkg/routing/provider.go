@@ -59,6 +59,11 @@ type Config struct {
 	// OSRMBaseURL points at an OSRM instance. Empty means the public demo
 	// server, which is for development only.
 	OSRMBaseURL string
+	// GoogleTrafficAware opts into live traffic, and into Google's Pro
+	// tier: the free allowance halves and the rate doubles. Off by default,
+	// because Google's own sample request turns it on and copying that
+	// sample is a silent 2x bill.
+	GoogleTrafficAware bool
 }
 
 func Open(cfg Config) (Provider, error) {
@@ -66,7 +71,7 @@ func Open(cfg Config) (Provider, error) {
 	case ModeLocal:
 		return NewStraightLineProvider(), nil
 	case ModeGoogle:
-		return NewGoogleProvider(cfg.APIKey, cfg.Region), nil
+		return NewGoogleProvider(cfg.APIKey, cfg.Region, cfg.GoogleTrafficAware), nil
 	case ModeOSRM:
 		return NewOSRMProvider(cfg.OSRMBaseURL), nil
 	default:

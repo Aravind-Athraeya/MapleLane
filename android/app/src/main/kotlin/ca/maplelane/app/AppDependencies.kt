@@ -6,12 +6,15 @@ import ca.maplelane.data.remote.RemoteCollisionDataRepository
 import ca.maplelane.data.remote.RemoteDriveSituationRepository
 import ca.maplelane.data.remote.RemoteDriverRepository
 import ca.maplelane.data.remote.RemoteDriveSessionRepository
+import ca.maplelane.data.remote.RemoteClientConfigRepository
 import ca.maplelane.data.remote.RemoteNearbyDriverRepository
+import ca.maplelane.data.stub.StubClientConfigRepository
 import ca.maplelane.data.stub.StubCollisionDataRepository
 import ca.maplelane.data.stub.StubDriveSessionRepository
 import ca.maplelane.data.stub.StubDriveSituationRepository
 import ca.maplelane.data.stub.StubDriverRepository
 import ca.maplelane.data.stub.StubNearbyDriverRepository
+import ca.maplelane.domain.repositories.ClientConfigRepository
 import ca.maplelane.domain.repositories.CollisionDataRepository
 import ca.maplelane.domain.repositories.DriveSessionRepository
 import ca.maplelane.domain.repositories.DriveSituationRepository
@@ -46,6 +49,11 @@ class AppDependencies(
     private val driveSituationRepository: DriveSituationRepository,
     val driveSessionRepository: DriveSessionRepository,
     /**
+     * Which map to draw and where routes come from, decided by the service
+     * so a vendor switch is a restart rather than two app-store releases.
+     */
+    val clientConfigRepository: ClientConfigRepository,
+    /**
      * Where the phone is. One instance, shared: two location clients asking
      * the same question is two GPS warm-ups and two battery costs for one
      * answer. Null in tests and previews, which never need a real fix.
@@ -77,13 +85,15 @@ class AppDependencies(
             nearbyDriverRepository: NearbyDriverRepository = StubNearbyDriverRepository(),
             collisionRepository: CollisionDataRepository = StubCollisionDataRepository(),
             driveSituationRepository: DriveSituationRepository = StubDriveSituationRepository(),
-            driveSessionRepository: DriveSessionRepository = StubDriveSessionRepository()
+            driveSessionRepository: DriveSessionRepository = StubDriveSessionRepository(),
+            clientConfigRepository: ClientConfigRepository = StubClientConfigRepository()
         ) = AppDependencies(
             driverRepository = driverRepository,
             nearbyDriverRepository = nearbyDriverRepository,
             collisionRepository = collisionRepository,
             driveSituationRepository = driveSituationRepository,
             driveSessionRepository = driveSessionRepository,
+            clientConfigRepository = clientConfigRepository,
             location = null
         )
 
@@ -113,6 +123,7 @@ class AppDependencies(
                     client = client,
                     driverId = { drivers.currentDriver()?.id }
                 ),
+                clientConfigRepository = RemoteClientConfigRepository(client),
                 location = LocationService(context)
             )
         }

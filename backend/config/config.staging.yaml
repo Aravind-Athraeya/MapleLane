@@ -27,9 +27,11 @@ s3:
 routing:
   # Needs MAPLELANE_GOOGLE_MAPS_KEY. Use a key restricted to this
   # environment with its own quota, so a loop in a test cannot spend the
-  # production budget.
+  # production budget — staging shares the same 10,000 free monthly calls
+  # as everything else on the billing account unless it has its own.
   mode: google
   region: ca
+  google_traffic_aware: false
 
 maps:
   renderer: google

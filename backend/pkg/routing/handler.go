@@ -3,6 +3,7 @@ package routing
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -116,6 +117,12 @@ func PlanRoute(w http.ResponseWriter, r *http.Request, provider Provider, hotspo
 		return
 	}
 	if err != nil {
+		// The driver gets a sentence they can act on, which is "try again".
+		// The operator gets the vendor's own diagnosis, which is the only
+		// thing that distinguishes a disabled API from a key restriction
+		// from an exhausted quota — three different fixes behind one 502.
+		// The provider is responsible for keeping the key out of this.
+		log.Printf("routing: %v", err)
 		httpx.Error(w, http.StatusBadGateway, httpx.CodeInternal,
 			"Could not plan a route just now.")
 		return

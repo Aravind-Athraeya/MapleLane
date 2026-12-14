@@ -1,6 +1,27 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+/**
+ * The Google Maps key, read from local.properties — which is gitignored.
+ *
+ * Never committed, never in a build file, and absent on a fresh clone:
+ * the build works without it and the app falls back to a renderer that
+ * needs no key. A key in a repository is a key on somebody's bill the
+ * first time the repository is cloned.
+ *
+ * Set it as `MAPS_API_KEY=AIza...` in android/local.properties, or export
+ * MAPLELANE_ANDROID_MAPS_KEY for CI.
+ */
+val mapsApiKey: String = Properties().run {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+    getProperty("MAPS_API_KEY")
+        ?: System.getenv("MAPLELANE_ANDROID_MAPS_KEY")
+        ?: ""
 }
 
 android {
@@ -13,6 +34,11 @@ android {
         targetSdk = 33
         versionCode = 1
         versionName = "0.4.0"
+
+        // The Maps SDK reads this from the manifest. Empty is a valid state:
+        // the map renders grey and the app says the key is missing rather
+        // than failing to build.
+        manifestPlaceholders["mapsApiKey"] = mapsApiKey
     }
 
     buildTypes {
@@ -70,6 +96,12 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.6.1")
     implementation("androidx.navigation:navigation-compose:2.6.0")
     implementation("androidx.core:core-ktx:1.10.1")
+
+    // Google Maps. 18.2.0 and maps-compose 2.11.4 are the last pair that
+    // tracks Kotlin 1.8.22 and Compose 1.4.8; newer maps-compose wants a
+    // newer Compose compiler than this build uses.
+    implementation("com.google.android.gms:play-services-maps:18.2.0")
+    implementation("com.google.maps.android:maps-compose:2.11.4")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.compose.ui:ui-tooling-preview")

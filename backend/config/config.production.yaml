@@ -26,6 +26,9 @@ s3:
 routing:
   mode: google
   region: ca
+  # Essentials tier. Turning this on halves the free allowance and doubles
+  # the rate — see config.yaml before changing it.
+  google_traffic_aware: false
 
 maps:
   renderer: google

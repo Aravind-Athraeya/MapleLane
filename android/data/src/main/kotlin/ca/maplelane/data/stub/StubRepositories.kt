@@ -130,6 +130,14 @@ class StubDriveSessionRepository(
     }
 }
 
+/** The deployment's choices, fixed. */
+class StubClientConfigRepository(
+    private val config: ca.maplelane.domain.valueobjects.ClientConfig =
+        ca.maplelane.domain.valueobjects.ClientConfig.FALLBACK
+) : ca.maplelane.domain.repositories.ClientConfigRepository {
+    override suspend fun current() = config
+}
+
 /** Canned values, copied from real responses rather than computed here. */
 object StubData {
 

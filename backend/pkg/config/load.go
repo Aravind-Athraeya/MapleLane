@@ -113,10 +113,11 @@ func Load(dir string) (Config, error) {
 			S3ForcePathStyle: v.GetString("s3.endpoint") != "",
 		},
 		Routing: routing.Config{
-			Mode:        routing.Mode(strings.TrimSpace(v.GetString("routing.mode"))),
-			APIKey:      strings.TrimSpace(v.GetString("google.maps_key")),
-			Region:      v.GetString("routing.region"),
-			OSRMBaseURL: strings.TrimSpace(v.GetString("routing.osrm_url")),
+			Mode:               routing.Mode(strings.TrimSpace(v.GetString("routing.mode"))),
+			APIKey:             strings.TrimSpace(v.GetString("google.maps_key")),
+			Region:             v.GetString("routing.region"),
+			OSRMBaseURL:        strings.TrimSpace(v.GetString("routing.osrm_url")),
+			GoogleTrafficAware: v.GetBool("routing.google_traffic_aware"),
 		},
 		Maps: MapsConfig{
 			Renderer:            strings.TrimSpace(v.GetString("maps.renderer")),
@@ -171,6 +172,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("routing.mode", string(routing.ModeLocal))
 	v.SetDefault("routing.region", "ca")
 	v.SetDefault("routing.osrm_url", "")
+	v.SetDefault("routing.google_traffic_aware", false)
 	v.SetDefault("google.maps_key", "")
 
 	v.SetDefault("maps.renderer", "schematic")
