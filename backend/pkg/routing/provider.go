@@ -42,6 +42,13 @@ const (
 	ModeLocal Mode = "local"
 	// ModeGoogle uses the Directions API.
 	ModeGoogle Mode = "google"
+	// ModeOSRM routes over OpenStreetMap, with no key and no bill.
+	//
+	// Real roads, unlike ModeLocal, and free at any volume, unlike
+	// ModeGoogle. The trade is that somebody has to run it: the public demo
+	// server is development-only, so production means a container and an
+	// Ontario extract. See osrm.go.
+	ModeOSRM Mode = "osrm"
 )
 
 type Config struct {
@@ -49,8 +56,10 @@ type Config struct {
 	APIKey string
 	// Region biases results, e.g. "ca".
 	Region string
+	// OSRMBaseURL points at an OSRM instance. Empty means the public demo
+	// server, which is for development only.
+	OSRMBaseURL string
 }
-
 
 func Open(cfg Config) (Provider, error) {
 	switch cfg.Mode {
@@ -58,6 +67,8 @@ func Open(cfg Config) (Provider, error) {
 		return NewStraightLineProvider(), nil
 	case ModeGoogle:
 		return NewGoogleProvider(cfg.APIKey, cfg.Region), nil
+	case ModeOSRM:
+		return NewOSRMProvider(cfg.OSRMBaseURL), nil
 	default:
 		return nil, ErrNoProvider
 	}
@@ -167,4 +178,3 @@ func travelTime(metres float64) time.Duration {
 	hours := (metres / 1000) / AssumedSpeedKPH
 	return time.Duration(hours * float64(time.Hour))
 }
-

@@ -7,12 +7,13 @@ import SwiftUI
 public struct RootTabView: View {
 
     public enum Tab: String, Hashable, CaseIterable {
-        case profile, map, drive, insights
+        case profile, map, directions, drive, insights
 
         var title: String {
             switch self {
             case .profile:  return "Profile"
             case .map:      return "Map"
+            case .directions: return "Directions"
             case .drive:    return "Drive"
             case .insights: return "Insights"
             }
@@ -22,6 +23,7 @@ public struct RootTabView: View {
             switch self {
             case .profile:  return "person.crop.circle.fill"
             case .map:      return "map.fill"
+            case .directions: return "arrow.triangle.turn.up.right.diamond.fill"
             case .drive:    return "car.fill"
             case .insights: return "chart.bar.fill"
             }
@@ -65,6 +67,10 @@ public struct RootTabView: View {
 
             DriveModeView(dependencies: dependencies)
                 .tabItem { Label(Tab.drive.title, systemImage: Tab.drive.icon) }
+
+            DirectionsView(dependencies: dependencies)
+                .tag(Tab.directions)
+                .tabItem { Label(Tab.directions.title, systemImage: Tab.directions.icon) }
                 .tag(Tab.drive)
 
             InsightsView(dependencies: dependencies)

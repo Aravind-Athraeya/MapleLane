@@ -24,7 +24,8 @@ final class ProfileViewModelTests: XCTestCase {
             collisionRepository: StubCollisionDataRepository(),
             driveSituationRepository: StubDriveSituationRepository(),
             driveSessionRepository: StubDriveSessionRepository(),
-            location: LocationService()
+            location: LocationService(),
+            routing: StubRoutingRepository()
         )
     }
 

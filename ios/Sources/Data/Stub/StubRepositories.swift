@@ -253,3 +253,80 @@ public extension DriveSituation {
         )
     }()
 }
+
+/// Canned routes, so the Directions screen renders without a service.
+///
+/// The route is the real Hamilton Airport → West Harbour GO shape, trimmed:
+/// the figures came from the service once and are frozen here. As with every
+/// other stub, it computes nothing — a stub with an opinion can drift from
+/// the service, and this one has none.
+public struct StubRoutingRepository: RoutingRepository {
+
+    private let config: ClientConfig
+    private let failure: APIClient.Failure?
+
+    public init(config: ClientConfig = .fallback, failing failure: APIClient.Failure? = nil) {
+        self.config = config
+        self.failure = failure
+    }
+
+    public func clientConfig() async throws -> ClientConfig {
+        if let failure { throw failure }
+        return config
+    }
+
+    public func routes(from: Coordinate, to: Coordinate) async throws -> [Route] {
+        if let failure { throw failure }
+        return Route.stubs
+    }
+}
+
+extension Route {
+
+    /// The two options the service returns for the comparison trip: the
+    /// highway, which is longer and clear, and Upper James, which is shorter
+    /// and passes a high-severity junction.
+    public static var stubs: [Route] {
+        [
+            Route(
+                id: "0", summary: "via Highway 403",
+                distanceMetres: 21_276, duration: 1_337, polyline: "",
+                steps: [
+                    RouteStep(id: 0, instruction: "Start", distanceMetres: 94, duration: 20,
+                              start: SampleTrip.hamiltonAirport, end: SampleTrip.hamiltonAirport),
+                    RouteStep(id: 1, instruction: "Turn left onto Hangar Road",
+                              distanceMetres: 253, duration: 40,
+                              start: SampleTrip.hamiltonAirport, end: SampleTrip.hamiltonAirport),
+                    RouteStep(id: 2, instruction: "Merge onto Highway 6",
+                              distanceMetres: 6_790, duration: 300,
+                              start: SampleTrip.hamiltonAirport, end: SampleTrip.westHarbourGO),
+                    RouteStep(id: 3, instruction: "Arrive at your destination",
+                              distanceMetres: 0, duration: 0,
+                              start: SampleTrip.westHarbourGO, end: SampleTrip.westHarbourGO),
+                ],
+                hazards: []),
+            Route(
+                id: "1", summary: "via Upper James Street",
+                distanceMetres: 15_930, duration: 1_380, polyline: "",
+                steps: [
+                    RouteStep(id: 0, instruction: "Start", distanceMetres: 94, duration: 20,
+                              start: SampleTrip.hamiltonAirport, end: SampleTrip.hamiltonAirport),
+                    RouteStep(id: 1, instruction: "Turn left onto Upper James Street",
+                              distanceMetres: 7_150, duration: 420,
+                              start: SampleTrip.hamiltonAirport, end: SampleTrip.westHarbourGO),
+                    RouteStep(id: 2, instruction: "Arrive at your destination",
+                              distanceMetres: 0, duration: 0,
+                              start: SampleTrip.westHarbourGO, end: SampleTrip.westHarbourGO),
+                ],
+                hazards: [
+                    RouteHazard(
+                        id: "1-0", name: "Upper James St & Mohawk Rd",
+                        coordinate: Coordinate(latitude: 43.2255, longitude: -79.8880),
+                        severity: "high", severityDisplayName: "Hotspot",
+                        distanceAlongRouteMetres: 11_000, isInPeakWindow: false,
+                        peakWindowLabel: "16:00-18:00", totalCollisions: 40,
+                        isPlaceholder: true),
+                ]),
+        ]
+    }
+}

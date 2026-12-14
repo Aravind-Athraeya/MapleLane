@@ -59,7 +59,7 @@ routing:
   region: ca
 
 maps:
-  # Which map the *apps* draw: apple | google | schematic.
+  # Which map the *apps* draw: apple | osm | google | schematic.
   #
   # The service does not use this. It is served to the clients, so switching
   # map vendor is a restart rather than two app-store releases — the same
@@ -67,6 +67,8 @@ maps:
   #
   #   schematic  the Canvas/Shape drawing. No vendor, no key, works offline.
   #   apple      MapKit. Free and keyless, but iOS only.
+  #   osm        OpenStreetMap tiles. Free, both platforms, needs attribution
+  #              and — above development volumes — your own tile server.
   #   google     Maps SDK. Both platforms, billable per map load, needs a key.
   renderer: schematic
   attribution_required: false

@@ -22,6 +22,8 @@ public final class AppDependencies: ObservableObject {
     /// managers asking the same question is two GPS warm-ups and two battery
     /// costs for one answer.
     public let location: LocationService
+    /// Routes and the deployment's client configuration.
+    public let routing: RoutingRepository
 
     public init(
         driverRepository: DriverRepository,
@@ -31,7 +33,8 @@ public final class AppDependencies: ObservableObject {
         driveSessionRepository: DriveSessionRepository,
         // No default: a LocationService is @MainActor, and a default argument
         // is evaluated at the call site where that isolation does not hold.
-        location: LocationService
+        location: LocationService,
+        routing: RoutingRepository
     ) {
         self.driverRepository = driverRepository
         self.nearbyDriverRepository = nearbyDriverRepository
@@ -39,6 +42,7 @@ public final class AppDependencies: ObservableObject {
         self.driveSituationRepository = driveSituationRepository
         self.driveSessionRepository = driveSessionRepository
         self.location = location
+        self.routing = routing
     }
 
     /// The live app: everything behind the Maple Lane service.
@@ -59,7 +63,8 @@ public final class AppDependencies: ObservableObject {
                 client: client,
                 driverID: { await drivers.currentDriver()?.id }
             ),
-            location: LocationService()
+            location: LocationService(),
+            routing: RemoteRoutingRepository(client: client)
         )
     }
 

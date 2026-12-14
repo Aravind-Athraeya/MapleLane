@@ -95,8 +95,9 @@ type AuthConfig struct {
 // reaches both apps on a restart instead of through two app stores.
 type MapsConfig struct {
 	// Renderer is what draws the tiles on the phone: "apple" (MapKit, free,
-	// iOS only), "google" (billable per map load) or "schematic" (the
-	// Canvas/Shape drawing that needs no vendor at all).
+	// iOS only), "osm" (OpenStreetMap tiles, free, both platforms),
+	// "google" (billable per map load) or "schematic" (the Canvas/Shape
+	// drawing that needs no vendor at all).
 	Renderer string
 	// AttributionRequired tells a client it must show the vendor's logo and
 	// legal notice. True for Google and Apple; false for schematic.
@@ -144,10 +145,10 @@ func (c Config) Validate() error {
 	}
 
 	switch c.Maps.Renderer {
-	case "apple", "google", "schematic":
+	case "apple", "google", "osm", "schematic":
 	default:
 		return fmt.Errorf(
-			"unknown maps.renderer %q, expected apple, google or schematic",
+			"unknown maps.renderer %q, expected apple, google, osm or schematic",
 			c.Maps.Renderer)
 	}
 
@@ -176,7 +177,7 @@ func validateStorage(cfg storage.Config) error {
 
 func validateRouting(cfg routing.Config) error {
 	switch cfg.Mode {
-	case routing.ModeLocal:
+	case routing.ModeLocal, routing.ModeOSRM:
 		return nil
 	case routing.ModeGoogle:
 		if strings.TrimSpace(cfg.APIKey) == "" {
@@ -186,6 +187,6 @@ func validateRouting(cfg routing.Config) error {
 		return nil
 	default:
 		return fmt.Errorf(
-			"unknown routing.mode %q, expected local or google", cfg.Mode)
+			"unknown routing.mode %q, expected local, osrm or google", cfg.Mode)
 	}
 }

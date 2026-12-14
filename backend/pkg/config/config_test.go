@@ -244,6 +244,7 @@ func TestATypoFailsClosed(t *testing.T) {
 		{"routing mode", func(c *Config) { c.Routing.Mode = routing.Mode("googel") }},
 		{"auth mode", func(c *Config) { c.Auth.Mode = auth.Mode("of") }},
 		{"maps renderer", func(c *Config) { c.Maps.Renderer = "appel" }},
+		{"maps renderer near-miss", func(c *Config) { c.Maps.Renderer = "openstreetmap" }},
 		{"environment", func(c *Config) { c.Environment = Environment("prod") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -289,6 +290,19 @@ func TestDescribeCarriesNoSecrets(t *testing.T) {
 	for _, secret := range []string{"super-secret-signing-key", "hunter2", "AIzaTestKey"} {
 		if strings.Contains(described, secret) {
 			t.Errorf("Describe() leaked %q into the startup log: %s", secret, described)
+		}
+	}
+}
+
+// Every renderer the apps can draw must be configurable, or the setting
+// silently cannot reach one of them. This caught "osm" being implemented in
+// both apps and rejected by the service.
+func TestEveryRendererIsAccepted(t *testing.T) {
+	for _, renderer := range []string{"apple", "google", "osm", "schematic"} {
+		cfg := validConfig()
+		cfg.Maps.Renderer = renderer
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("renderer %q rejected: %v", renderer, err)
 		}
 	}
 }

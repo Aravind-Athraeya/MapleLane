@@ -32,7 +32,8 @@ final class LocationTests: XCTestCase {
             collisionRepository: StubCollisionDataRepository(),
             driveSituationRepository: StubDriveSituationRepository(),
             driveSessionRepository: StubDriveSessionRepository(),
-            location: location
+            location: location,
+            routing: StubRoutingRepository()
         )
     }
 
